@@ -9,6 +9,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/strings.dart';
 import '../../core/media/voice_note.dart';
+import '../../core/platform/location.dart';
+import '../../core/safety/capsule_lock.dart';
+import '../../core/safety/place.dart';
 import '../../core/models/models.dart';
 import '../../core/state/app_controller.dart';
 import '../../core/sync/messenger.dart';
@@ -39,6 +42,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   final VoiceRecorder _recorder = VoiceRecorder();
   final VoicePlayer _voicePlayer = VoicePlayer();
   bool _recording = false;
+  final LocationService _location = LocationService();
+  Fix? _fix;
 
   @override
   void initState() {
@@ -140,6 +145,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final chat = await services.db.chat(widget.chatId);
     final messages = await services.db.messages(widget.chatId, limit: 200);
     final capsules = await services.db.capsulesForChat(widget.chatId);
+    // A place-locked capsule needs a fix; ask only when one is actually in the
+    // chat, so an ordinary conversation never triggers a location prompt.
+    final needsPlace = capsules.any((row) => row['mode'] == 'place' || row['mode'] == 'both');
+    if (needsPlace && _fix == null) {
+      _fix = await _location.current();
+    }
     if (!mounted) return;
     setState(() {
       _chat = chat;
@@ -292,6 +303,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         capsule: _capsules[message.id],
                         l10n: l10n,
                         onLongPress: () => _showActions(message, chat, l10n),
+                        fix: _fix,
                         onPlayVoice: () => _playVoice(message),
                         loadMedia: services == null
                             ? null
@@ -399,8 +411,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   /// Sends the text in the box as a capsule that stays hidden until the chosen
-  /// time. A direct chat only: a group capsule would need every member's copy
-  /// to unlock together, which the group path does not carry yet.
+  /// time, until the receiver is at the chosen place, or both. A direct chat
+  /// only: a group capsule would need every member's copy to unlock together,
+  /// which the group path does not carry yet.
   Future<void> _sendCapsule(Chat chat, L10n l10n) async {
     final services = ref.read(appControllerProvider).services;
     if (services == null) return;
@@ -413,13 +426,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.capsuleHint)));
       return;
     }
-    const options = <(Duration, String)>[
-      (Duration(hours: 1), '1 h'),
-      (Duration(days: 1), '24 h'),
-      (Duration(days: 7), '7 d'),
-      (Duration(days: 30), '30 d'),
+    final options = <({String mode, Duration? after, String label})>[
+      (mode: 'time', after: const Duration(hours: 1), label: '1 h'),
+      (mode: 'time', after: const Duration(days: 1), label: '24 h'),
+      (mode: 'time', after: const Duration(days: 7), label: '7 d'),
+      (mode: 'time', after: const Duration(days: 30), label: '30 d'),
+      (mode: 'place', after: null, label: l10n.capsuleHere),
+      (mode: 'both', after: const Duration(days: 1), label: l10n.capsuleHereAfterDay),
     ];
-    final chosen = await showModalBottomSheet<Duration>(
+    final chosen = await showModalBottomSheet<({String mode, Duration? after})>(
       context: context,
       builder: (context) => SafeArea(
         child: Column(
@@ -428,21 +443,40 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             ListTile(title: Text(l10n.capsule), subtitle: Text(l10n.capsuleNote)),
             for (final option in options)
               ListTile(
-                leading: const Icon(Icons.lock_clock),
-                title: Text('${l10n.unlocksIn} ${option.$2}'),
-                onTap: () => Navigator.of(context).pop(option.$1),
+                leading: Icon(capsuleModeIcon(option.mode)),
+                title: Text(option.mode == 'time' ? '${l10n.unlocksIn} ${option.label}' : option.label),
+                subtitle: option.mode == 'time' ? null : Text(l10n.capsuleHereNote),
+                onTap: () => Navigator.of(context).pop((mode: option.mode, after: option.after)),
               ),
           ],
         ),
       ),
     );
     if (chosen == null) return;
+    Place? place;
+    if (chosen.mode != 'time') {
+      final fix = _fix ?? await _location.current();
+      if (!mounted) return;
+      if (fix == null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.capsuleNoLocation)));
+        return;
+      }
+      _fix = fix;
+      place = Place(
+        lat: fix.lat,
+        lon: fix.lon,
+        radiusMeters: Place.defaultRadiusMeters,
+        label: l10n.here,
+      );
+    }
     _input.clear();
     try {
       await services.messenger.sendCapsule(
         chat: chat,
         body: body,
-        unlockAt: DateTime.now().add(chosen),
+        unlockAt: chosen.after == null ? null : DateTime.now().add(chosen.after!),
+        mode: chosen.mode,
+        place: place,
       );
     } on Object catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
@@ -678,6 +712,7 @@ class _Bubble extends StatelessWidget {
     this.capsule,
     this.onOpenMedia,
     this.loadMedia,
+    this.fix,
     this.onPlayVoice,
   });
 
@@ -687,6 +722,9 @@ class _Bubble extends StatelessWidget {
   final VoidCallback onLongPress;
   final Future<void> Function()? onOpenMedia;
   final Future<Uint8List> Function()? loadMedia;
+
+  /// Where the device was when this chat was loaded, for a place capsule.
+  final Fix? fix;
   final VoidCallback? onPlayVoice;
 
   @override
@@ -710,7 +748,7 @@ class _Bubble extends StatelessWidget {
             children: <Widget>[
               if (message.deleted)
                 Text(l10n.deletedMessage, style: TextStyle(color: textColor, fontStyle: FontStyle.italic))
-              else if (capsule != null && capsuleLocked(capsule!))
+              else if (capsule != null && capsuleLocked(capsule!, fix: fix))
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
@@ -718,7 +756,7 @@ class _Bubble extends StatelessWidget {
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
-                        capsuleLockLabel(capsule!, l10n),
+                        capsuleLockLabel(capsule!, l10n, fix: fix),
                         style: TextStyle(color: textColor, fontStyle: FontStyle.italic),
                       ),
                     ),
@@ -824,31 +862,6 @@ class _Bubble extends StatelessWidget {
   }
 }
 
-
-/// True while a capsule's body has to stay hidden. A capsule with no unlock
-/// time is place-locked, and stays closed until that mode ships.
-bool capsuleLocked(Map<String, Object?> capsule, {DateTime? now}) {
-  final at = capsule['unlock_at'];
-  if (at is! int) return true;
-  return DateTime.fromMillisecondsSinceEpoch(at).isAfter(now ?? DateTime.now());
-}
-
-/// The label on a locked capsule: a countdown when it has a time, otherwise the
-/// plain locked state.
-String capsuleLockLabel(Map<String, Object?> capsule, L10n l10n, {DateTime? now}) {
-  final at = capsule['unlock_at'];
-  if (at is! int) return l10n.locked;
-  final left = DateTime.fromMillisecondsSinceEpoch(at).difference(now ?? DateTime.now());
-  return '${l10n.unlocksIn} ${formatRemaining(left)}';
-}
-
-/// "2d 4h", "3h 12m", "1m" for a countdown.
-String formatRemaining(Duration left) {
-  if (left.inMinutes < 1) return '1m';
-  if (left.inDays > 0) return '${left.inDays}d ${left.inHours % 24}h';
-  if (left.inHours > 0) return '${left.inHours}h ${left.inMinutes % 60}m';
-  return '${left.inMinutes}m';
-}
 
 /// "1:05" for a voice note, from the duration stored in its media map.
 String _durationLabel(Object? value) {

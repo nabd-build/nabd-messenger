@@ -12,6 +12,7 @@ import '../db/database.dart';
 import '../models/models.dart';
 import '../net/relay_client.dart';
 import '../protocol/wire.dart';
+import '../safety/place.dart';
 import 'session_manager.dart';
 
 /// Something the UI should react to.
@@ -448,15 +449,28 @@ class MessengerService {
     return id;
   }
 
-  /// A time-locked capsule: the sealed body only becomes readable at [unlockAt].
+  /// A time-locked or place-locked capsule: the sealed body only becomes
+  /// readable at [unlockAt], or inside [place], or both, depending on [mode].
+  ///
+  /// The place travels as coordinates so the other device can decide for itself
+  /// whether it is inside the circle; the lock is a display lock on both sides,
+  /// not encryption that only the right place can open.
   Future<Message> sendCapsule({
     required Chat chat,
     required String body,
-    required DateTime unlockAt,
+    DateTime? unlockAt,
     String mode = 'time',
+    Place? place,
   }) async {
     final peer = chat.peerIdentity;
     if (peer == null) throw StateError('capsules need a direct chat');
+    final unlockMs = unlockAt?.millisecondsSinceEpoch;
+    if (mode != 'place' && unlockMs == null) {
+      throw ArgumentError('a capsule with a time needs an unlock time');
+    }
+    if (mode != 'time' && place == null) {
+      throw ArgumentError('a place capsule needs a place');
+    }
     final id = newNabdId();
     final message = Message(
       id: id,
@@ -474,7 +488,11 @@ class MessengerService {
       'chat_id': chat.id,
       'message_id': id,
       'mode': mode,
-      'unlock_at': unlockAt.millisecondsSinceEpoch,
+      'unlock_at': unlockMs,
+      'place_lat': place?.lat,
+      'place_lon': place?.lon,
+      'place_radius': place?.radiusMeters,
+      'place_label': place?.label,
       'released': 0,
       'created_at': DateTime.now().millisecondsSinceEpoch,
     });
@@ -488,7 +506,11 @@ class MessengerService {
         messageId: id,
         mode: mode,
         body: body,
-        unlockAt: unlockAt.millisecondsSinceEpoch ~/ 1000,
+        unlockAt: unlockMs == null ? null : unlockMs ~/ 1000,
+        placeLabel: place?.label,
+        placeLat: place?.lat,
+        placeLon: place?.lon,
+        placeRadius: place?.radiusMeters,
       ),
     );
     return message;
@@ -851,13 +873,19 @@ class MessengerService {
 
     if (payload['k'] == PayloadKind.capsule) {
       final unlockAt = payload['at'];
+      final placeLat = payload['plat'];
+      final placeLon = payload['plon'];
+      final placeRadius = payload['prad'];
       await db.insertCapsule(<String, Object?>{
         'id': messageId,
         'chat_id': chat.id,
         'message_id': messageId,
         'mode': payload['mode'] as String? ?? 'time',
         'unlock_at': unlockAt is num ? unlockAt.toInt() * 1000 : null,
-        'place_label': payload['place'],
+        'place_lat': placeLat is num ? placeLat.toDouble() : null,
+        'place_lon': placeLon is num ? placeLon.toDouble() : null,
+        'place_radius': placeRadius is num ? placeRadius.toInt() : null,
+        'place_label': payload['place'] as String?,
         'released': unlockAt is num && DateTime.now().millisecondsSinceEpoch >= unlockAt.toInt() * 1000 ? 1 : 0,
         'created_at': DateTime.now().millisecondsSinceEpoch,
       });

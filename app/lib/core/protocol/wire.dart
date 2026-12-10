@@ -194,6 +194,9 @@ Map<String, dynamic> capsulePayload({
   required String body,
   int? unlockAt,
   String? placeLabel,
+  double? placeLat,
+  double? placeLon,
+  int? placeRadius,
 }) =>
     <String, dynamic>{
       'k': PayloadKind.capsule,
@@ -203,6 +206,9 @@ Map<String, dynamic> capsulePayload({
       'b': body,
       'at': ?unlockAt,
       'place': ?placeLabel,
+      if (placeLat != null && placeLon != null) 'plat': placeLat,
+      if (placeLat != null && placeLon != null) 'plon': placeLon,
+      'prad': ?placeRadius,
     };
 
 /// A safety check-in release (feature H).

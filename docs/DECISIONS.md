@@ -139,3 +139,21 @@ Every choice made without asking the user, and why. Newest last.
     restore history whose keys no longer match, so `import` compares the seed in
     constant time and throws instead of half-restoring. Settings now has an
     import row next to export.
+36. **A place capsule carries coordinates, not a promise.** The sender's fix
+    travels in the capsule payload (`plat`/`plon`/`prad` plus a label), and the
+    receiving device decides for itself whether it is inside the circle. The
+    alternative, asking a server to hold the location, would put the one thing
+    the feature is about on someone else's disk. The lock is therefore a display
+    lock that trusts the device about where it is: a rooted phone can lie, and
+    the honest reading is that this stops a casual reader, not a determined one.
+37. **No fix means locked.** `LocationService.current()` returns null for a
+    disabled service, a denied permission, a plugin that is not there, or a
+    timeout, and `capsuleLocked` treats null as "not here". A location failure
+    must never open a capsule, so the safe direction is the only direction.
+38. **The radius is fixed at 200 m and the label is the word "Here".** A radius
+    slider and a reverse-geocoded street name would both be guesses dressed as
+    precision (and reverse geocoding needs a network service or a database the
+    app does not ship). 200 m is roughly a city block: close enough to mean "this
+    place", wide enough that GPS noise on a phone does not keep a capsule shut.
+    `Place.fromCapsule` keeps reading a stored radius, so a future slider needs no
+    migration.

@@ -152,6 +152,11 @@ class L10n {
       'capsuleHint': 'Type the message first, then choose when it unlocks',
       'capsuleNote': 'The text stays hidden in the app until then. This is a display lock, not time-lock encryption yet.',
       'capsuleGroupUnsupported': 'Capsules work in one-to-one chats for now',
+      'capsuleHere': 'Unlock when I am here',
+      'capsuleHereAfterDay': 'Unlock after 24 h, and only when I am here',
+      'capsuleHereNote': 'Opens within 200 m of this spot. If the app cannot get your location, it stays locked.',
+      'capsuleNoLocation': 'Location is off or not allowed, so this capsule cannot be placed here',
+      'here': 'Here',
       'checkinStart': 'Start a check-in',
       'checkinBody': 'If you do not confirm before the deadline, Nabd sends this note to the people you pick.',
       'checkinNote': 'Note',
@@ -303,6 +308,11 @@ class L10n {
       'capsuleHint': 'كتب الرسالة اللولة، من بعد ختار فوقاش تتحل',
       'capsuleNote': 'النص كيبقى مخبي فالتطبيق حتى ديك الساعة. هادا قفل فالعرض، ماشي تشفير بالوقت.',
       'capsuleGroupUnsupported': 'الكبسولات دابا غير فالمحادثات الفردية',
+      'capsuleHere': 'تتحل ملي تكون هنا',
+      'capsuleHereAfterDay': 'تتحل من بعد 24 ساعة، وغير إلا كنت هنا',
+      'capsuleHereNote': 'كتتحل فحدود 200 متر من هاد البلاصة. إلا ما قدرش التطبيق يعرف فين نتا، كتبقى مقفولة.',
+      'capsuleNoLocation': 'الموقع مطفي ولا مامسمحش بيه، يعني ما نقدرش نحط الكبسولة هنا',
+      'here': 'هنا',
       'checkinStart': 'بدا تأكيد السلامة',
       'checkinBody': 'إلا ما أكدتيش قبل الوقت، نبض كيصيفط هاد الملاحظة للناس اللي كتختاري.',
       'checkinNote': 'ملاحظة',
@@ -454,6 +464,11 @@ class L10n {
       'capsuleHint': "Écrivez le message d'abord, puis choisissez quand il se déverrouille",
       'capsuleNote': "Le texte reste caché dans l'app jusqu'à ce moment. C'est un verrou d'affichage, pas encore du chiffrement à retardement.",
       'capsuleGroupUnsupported': 'Les capsules fonctionnent pour le moment en tête-à-tête',
+      'capsuleHere': 'Se déverrouille quand je suis ici',
+      'capsuleHereAfterDay': 'Se déverrouille après 24 h, et seulement si je suis ici',
+      'capsuleHereNote': "S'ouvre dans un rayon de 200 m autour de ce point. Si l'app n'obtient pas votre position, elle reste verrouillée.",
+      'capsuleNoLocation': 'La localisation est désactivée ou refusée : impossible de placer la capsule ici',
+      'here': 'Ici',
       'checkinStart': 'Lancer un check-in de sécurité',
       'checkinBody': "Si vous ne confirmez pas avant l'heure, Nabd envoie cette note aux personnes choisies.",
       'checkinNote': 'Note',
@@ -608,6 +623,11 @@ class L10n {
   String get capsuleHint => t('capsuleHint');
   String get capsuleNote => t('capsuleNote');
   String get capsuleGroupUnsupported => t('capsuleGroupUnsupported');
+  String get capsuleHere => t('capsuleHere');
+  String get capsuleHereAfterDay => t('capsuleHereAfterDay');
+  String get capsuleHereNote => t('capsuleHereNote');
+  String get capsuleNoLocation => t('capsuleNoLocation');
+  String get here => t('here');
   String get checkinStart => t('checkinStart');
   String get checkinBody => t('checkinBody');
   String get checkinNote => t('checkinNote');

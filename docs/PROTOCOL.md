@@ -90,6 +90,18 @@ Plaintext payloads are JSON with `k` (kind): `text`, `media`, `reaction`, `edit`
 `checkin`, `location`, `presence`. Every stored payload also carries `c` (chat
 id) and `i` (message id) so the outer routing fields cannot be swapped.
 
+### Capsule payload
+
+```
+{"k": "capsule", "c": "<chat>", "i": "<id>", "mode": "time|place|both",
+ "b": "<body>", "at": <unlock at, seconds>, "place": "<label>",
+ "plat": <lat>, "plon": <lon>, "prad": <radius in metres>}
+```
+
+`at` is sent for `time` and `both`; the three place keys are sent for `place` and
+`both`. The coordinates are the circle the receiving device checks itself
+against: a receiver with no fix, or outside the circle, keeps the capsule shut.
+
 ## KDF labels
 
 | Use | Info string |

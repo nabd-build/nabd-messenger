@@ -30,8 +30,11 @@ Where to continue, in order. Every item names the files it touches.
 ## Phase 4 (signature features)
 
 10. **Capsules**: time capsules are done (`chat_screen.dart` lock button,
-    `capsuleLocked`/`capsuleLockLabel`). Left: `geolocator` for the place mode
-    (keep the location on the device), group capsules, and time-lock encryption
+    `capsuleLocked`/`capsuleLockLabel`). Place capsules are done too
+    (`lib/core/safety/place.dart` for the distance, `lib/core/platform/location.dart`
+    for the one guarded fix, coordinates carried in the capsule payload). Left: a
+    geofence that re-checks while the app sits in the background (today the fix is
+    taken when the chat opens), group capsules, and time-lock encryption
     (drand/tlock) so the body is not merely hidden by the UI.
 11. ~~**Urgency ladder**~~: the rule is in `lib/core/safety/urgency.dart` with
     tests, and quiet hours are set in Settings. Left: the notification that
