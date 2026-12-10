@@ -1,19 +1,14 @@
 # Test relay
 
-**Status: not started yet.**
+**Address: https://suppose-craft-wealth-floppy.trycloudflare.com**
 
-The "Test relay" workflow starts the relay on a free GitHub runner, exposes it
-through a free Cloudflare quick tunnel, and rewrites this file with the current
-address. Run it from Actions, Test relay, Run workflow.
+Started 2026-12-10 12:27 UTC by run [48545690430](https://github.com/azdinfahd75-create/nabd-messenger/actions/runs/48545690430).
+Expected to stop around 2026-12-10 17:57 UTC, or when the job is cancelled.
 
-Why it works this way: a real public relay that anyone can reach would normally
-need a hosting account and often a card. This needs neither, because the runner
-is already part of the repository's free CI minutes and the tunnel needs no
-account. The trade-offs are real and are why this is a test relay only:
+This is a throwaway relay on a free CI runner behind a free Cloudflare
+quick tunnel. It needs no account and no card, it is not private to
+you, and its address changes every time it is restarted. Use it to try
+the app with someone else; run your own relay
+([docs/SELF_HOSTING.md](SELF_HOSTING.md)) for anything you care about.
 
-- it is public: anyone with the address can create an identity on it,
-- it stops when the job ends (about five hours, the platform maximum is six),
-- the address changes on every restart, so it has to be pasted again,
-- it has no backup: the database is thrown away with the runner.
-
-For anything you care about, run your own: `docs/SELF_HOSTING.md`.
+To restart it: Actions, Test relay, Run workflow.
