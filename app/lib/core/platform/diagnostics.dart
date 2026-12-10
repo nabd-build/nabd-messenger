@@ -41,6 +41,57 @@ class Diagnostics {
     }
   }
 
+  /// Android's own record of why earlier processes ended, oldest first.
+  ///
+  /// This is the only channel that can report a crash below Dart: a native
+  /// abort, a low-memory kill or a watchdog, which no Dart handler sees.
+  static Future<List<String>> exitHistory() async {
+    if (!Platform.isAndroid) return const <String>[];
+    try {
+      final list = await _channel.invokeMethod<List<Object?>>('exitInfo');
+      return list?.map((entry) => '$entry').toList() ?? const <String>[];
+    } on Object {
+      return const <String>[];
+    }
+  }
+
+  /// Hands [text] to the system share sheet (mail, chat, notes, a file).
+  static Future<bool> share(String text, {String subject = 'Nabd report'}) async {
+    if (!Platform.isAndroid) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'shareText',
+        <String, Object?>{'text': text, 'subject': subject},
+      );
+      return ok ?? false;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// Deletes this app's local data, including the identity. The recovery phrase
+  /// is the way back, so callers must say that before calling this.
+  static Future<bool> resetLocalData() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>('resetLocalData');
+      return ok ?? false;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// Clears caches only. Nothing that cannot be rebuilt.
+  static Future<bool> repair() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>('repair');
+      return ok ?? false;
+    } on Object {
+      return false;
+    }
+  }
+
   /// Writes [text] to Downloads and returns where it landed, or null.
   static Future<String?> saveToDownloads(String text, {String name = fileName}) async {
     if (!Platform.isAndroid) return null;

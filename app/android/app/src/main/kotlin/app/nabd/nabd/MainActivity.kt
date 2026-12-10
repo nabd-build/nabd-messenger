@@ -1,6 +1,8 @@
 package app.nabd.nabd
 
+import android.app.ActivityManager
 import android.content.ContentValues
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -19,7 +21,7 @@ import java.util.Locale
 /**
  * Nabd's Android entry point.
  *
- * Three jobs, all of them about surviving a bad launch:
+ * Everything here is about a launch that goes wrong:
  *
  * 1. FLAG_SECURE is set before the first frame, so a screenshot, a screen
  *    recording or the recent-apps thumbnail cannot show a conversation.
@@ -28,8 +30,13 @@ import java.util.Locale
  *    Dart ever ran, which looks exactly like a silent crash. Now the throwable
  *    is recorded, the plugins that did attach keep working, and the app starts
  *    with one feature missing instead of not starting at all.
- * 3. Whatever was caught, plus anything Dart asks to save, is written to a file
- *    in the phone's Downloads folder, where a file manager can reach it on
+ * 3. A native uncaught exception handler writes the throwable to a file before
+ *    the process dies, so even a crash below Dart leaves a report.
+ * 4. `ApplicationExitInfo` is read on the next launch: Android's own account of
+ *    why the last process died, including a native crash, a low-memory kill or
+ *    a watchdog, which no Dart handler can ever see.
+ * 5. Whatever was caught, plus anything Dart asks to save or share, goes to a
+ *    file in the phone's Downloads folder, where a file manager can reach it on
  *    Android 11 and later. Nothing here needs a cable or a debug build.
  */
 class MainActivity : FlutterActivity() {
@@ -41,6 +48,7 @@ class MainActivity : FlutterActivity() {
             WindowManager.LayoutParams.FLAG_SECURE,
             WindowManager.LayoutParams.FLAG_SECURE
         )
+        installNativeCrashHandler()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -84,12 +92,117 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                         "attachErrors" -> result.success(attachErrors.toList())
+                        "exitInfo" -> result.success(exitInfo())
+                        "shareText" -> {
+                            val text = call.argument<String>("text") ?: ""
+                            val subject = call.argument<String>("subject") ?: "Nabd report"
+                            try {
+                                share(subject, text)
+                                result.success(true)
+                            } catch (t: Throwable) {
+                                result.error("share_failed", t.message ?: t.javaClass.name, null)
+                            }
+                        }
+                        "resetLocalData" -> {
+                            try {
+                                result.success(resetLocalData())
+                            } catch (t: Throwable) {
+                                result.error("reset_failed", t.message ?: t.javaClass.name, null)
+                            }
+                        }
+                        "repair" -> {
+                            try {
+                                result.success(clearCaches())
+                            } catch (t: Throwable) {
+                                result.error("repair_failed", t.message ?: t.javaClass.name, null)
+                            }
+                        }
                         else -> result.notImplemented()
                     }
                 }
         } catch (t: Throwable) {
             recordAttachError("channel setup", t)
         }
+    }
+
+    /** Writes a native crash down before the process dies, then lets Android handle it. */
+    private fun installNativeCrashHandler() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                val stamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date())
+                val body = "$stamp native crash on ${thread.name}: ${throwable.javaClass.name}: ${throwable.message}\n" +
+                    throwable.stackTrace.joinToString("\n") { "    at $it" } + "\n"
+                writeDownloads(NATIVE_FILE, body)
+            } catch (ignored: Throwable) {
+                // Nothing else can be done from here.
+            }
+            previous?.uncaughtException(thread, throwable)
+        }
+    }
+
+    /** Android's own record of why earlier processes ended. API 30 and up. */
+    private fun exitInfo(): List<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return listOf("exit history needs Android 11 or newer")
+        }
+        return try {
+            val manager = getSystemService(ActivityManager::class.java)
+            val reasons = manager.getHistoricalProcessExitReasons(packageName, 0, 5)
+            reasons.map { info ->
+                val stamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+                    .format(Date(info.timestamp))
+                "exit at $stamp: reason=${reasonName(info.reason)} " +
+                    "importance=${info.importance} description=${info.description ?: "-"}"
+            }
+        } catch (t: Throwable) {
+            listOf("exit history unavailable: ${t.javaClass.name}: ${t.message}")
+        }
+    }
+
+    private fun reasonName(reason: Int): String = when (reason) {
+        ApplicationExitInfo.REASON_CRASH -> "crash"
+        ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
+        ApplicationExitInfo.REASON_ANR -> "not responding"
+        ApplicationExitInfo.REASON_LOW_MEMORY -> "low memory"
+        ApplicationExitInfo.REASON_EXIT_SELF -> "exited itself"
+        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "initialization failure"
+        ApplicationExitInfo.REASON_SIGNALED -> "killed by signal"
+        ApplicationExitInfo.REASON_USER_REQUESTED -> "user stopped it"
+        else -> "reason $reason"
+    }
+
+    /** Hands the report to whatever the user picks: mail, chat, notes, a file. */
+    private fun share(subject: String, text: String) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        startActivity(Intent.createChooser(send, subject).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /**
+     * Deletes the app's own data: the encrypted database, the cache and the
+     * preferences that hold the identity. The recovery phrase is the way back,
+     * which is why the screen that calls this says so before it runs.
+     */
+    private fun resetLocalData(): Boolean {
+        val roots = listOf(filesDir, cacheDir, getExternalFilesDir(null), noBackupFilesDir)
+        for (root in roots) {
+            if (root != null && root.exists()) root.listFiles()?.forEach { it.deleteRecursively() }
+        }
+        val dataDir = File(applicationInfo.dataDir)
+        File(dataDir, "shared_prefs").deleteRecursively()
+        File(dataDir, "databases").deleteRecursively()
+        return true
+    }
+
+    /** Clears only what can be rebuilt, so a corrupt cache is not a lost identity. */
+    private fun clearCaches(): Boolean {
+        cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+        codeCacheDir.listFiles()?.forEach { it.deleteRecursively() }
+        return true
     }
 
     /** Keeps the throwable for Dart to read and writes it where a user can find it. */
@@ -147,5 +260,6 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val DEFAULT_FILE = "nabd-startup-error.txt"
+        const val NATIVE_FILE = "nabd-native-crash.txt"
     }
 }

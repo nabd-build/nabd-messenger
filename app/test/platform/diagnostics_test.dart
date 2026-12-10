@@ -45,4 +45,61 @@ void main() {
     // No Android channel here, so the screen says so instead of pretending.
     expect(find.textContaining('Could not write to Downloads'), findsOneWidget);
   });
+
+  test('a launch marker survives until it is cleared, then reports the unfinished one', () {
+    // Clear whatever a previous test left behind.
+    StartupLog.clearLaunch();
+    expect(StartupLog.markLaunch(), isFalse, reason: 'nothing was left running');
+    expect(StartupLog.markLaunch(), isTrue, reason: 'the first marker was never cleared');
+    StartupLog.clearLaunch();
+    expect(StartupLog.markLaunch(), isFalse, reason: 'cleared, so the next launch is clean');
+    StartupLog.clearLaunch();
+  });
+
+  test('the recovery actions are harmless where the platform has no channel', () async {
+    expect(await Diagnostics.share('nothing'), isFalse);
+    expect(await Diagnostics.resetLocalData(), isFalse);
+    expect(await Diagnostics.repair(), isFalse);
+    expect(await Diagnostics.exitHistory(), isEmpty);
+  });
+
+  testWidgets('the recovery screen offers a way out of a crash loop', (tester) async {
+    var retried = false;
+    await tester.pumpWidget(
+      CrashReporter.recovery(
+        report: 'The previous launch did not finish.\nAndroid exit history:\nexit at ...: reason=native crash',
+        previousLaunchUnfinished: true,
+        onRetry: () async => retried = true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Nabd needs a hand'), findsOneWidget);
+    expect(find.textContaining('stopped before the app came up'), findsOneWidget);
+    expect(find.textContaining('native crash'), findsWidgets);
+    expect(find.text('Copy'), findsOneWidget);
+    expect(find.text('Share'), findsOneWidget);
+    expect(find.text('Repair (clear caches)'), findsOneWidget);
+    expect(find.text('Delete local data'), findsOneWidget);
+
+    await tester.tap(find.text('Open Nabd anyway'));
+    await tester.pumpAndSettle();
+    expect(retried, isTrue, reason: 'the normal app is one tap away');
+  });
+
+  testWidgets('deleting local data asks first and can be refused', (tester) async {
+    await tester.pumpWidget(
+      CrashReporter.recovery(report: 'report', previousLaunchUnfinished: false),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Delete local data'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete all local data?'), findsOneWidget);
+    expect(find.textContaining('twelve words'), findsOneWidget);
+
+    await tester.tap(find.text('Keep my data'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete all local data?'), findsNothing, reason: 'refused, nothing deleted');
+  });
 }

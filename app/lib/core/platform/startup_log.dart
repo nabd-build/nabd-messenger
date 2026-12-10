@@ -18,6 +18,45 @@ class StartupLog {
   /// Everything this process has logged since it started, oldest first.
   static String get text => _lines.join('\n');
 
+  /// Marks the start of a launch and reports whether the last one finished.
+  ///
+  /// The marker is deleted once the app is really up (see [clearLaunch]). If the
+  /// process dies before that, the next launch finds the marker and can offer
+  /// the recovery screen instead of looping through the same crash.
+  static bool markLaunch() {
+    for (final file in _targets()) {
+      try {
+        final unfinished = file.existsSync() && file.readAsStringSync().contains('LAUNCH_UNFINISHED');
+        file.writeAsStringSync(
+          '${DateTime.now().toIso8601String()} LAUNCH_UNFINISHED\n',
+          mode: FileMode.append,
+          flush: true,
+        );
+        return unfinished;
+      } on FileSystemException {
+        // Try the next location.
+      }
+    }
+    return false;
+  }
+
+  /// Records that this launch got all the way up.
+  static void clearLaunch() {
+    for (final file in _targets()) {
+      try {
+        if (!file.existsSync()) continue;
+        final kept = file
+            .readAsLinesSync()
+            .where((line) => !line.contains('LAUNCH_UNFINISHED'))
+            .join('\n');
+        file.writeAsStringSync('$kept\n', flush: true);
+        return;
+      } on FileSystemException {
+        // Try the next location.
+      }
+    }
+  }
+
   /// Every line starts with a timestamp so a stale file is obvious.
   static void line(String text) {
     final entry = '${DateTime.now().toIso8601String()} $text\n';

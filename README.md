@@ -1,4 +1,17 @@
-# Nabd (نبض)
+# Nabd
+
+## Honest status levels
+
+Every feature carries exactly one level in `docs/STATUS.md`, which is the table
+to trust: **L0** not built, **L1** tested in code only, **L2** runs on an Android
+emulator in CI, **L3** verified on a real phone by the user. Only the user grants
+L3.
+
+Nothing here is above L1 today: no emulator has run these tests and no build has
+been verified on a phone. Features that are built but unproven are L1 and marked
+Experimental; features that are not built are L0 with no button and no stub.
+
+ (نبض)
 
 A privacy-first messenger. No phone number, no email, no ads, no trackers, no
 paid tier. The client is a real Flutter app (Android and iOS), the relay is a

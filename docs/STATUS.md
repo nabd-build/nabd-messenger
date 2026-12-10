@@ -1,0 +1,53 @@
+# Status
+
+Levels, exactly one per row. Only the user grants L3.
+
+| Level | Meaning |
+| --- | --- |
+| L0 | Not built. No button, no stub, nothing shipped that pretends. |
+| L1 | Built and tested in code only (unit or relay integration test). Never run on a device. |
+| L2 | Runs on an Android emulator in CI, with the run linked. Blocked until CI exists. |
+| L3 | Verified on the user's own phone by the user. Only he can grant this. |
+
+Nothing in this project is above L1 today. No emulator has ever run these tests
+(L2 needs CI, and CI needs a GitHub repo), and nothing has run on a real phone
+(L3).
+
+## The fifteen problems
+
+| # | Problem | State | Level | Evidence |
+| --- | --- | --- | --- | --- |
+| 1 | 0.2.2 crashed at startup, cause unknown | Partial | L1 | Static bisect of the APKs (manifest, native libs, dex) found no difference that explains a launch death; the engine and SQLCipher are byte-identical between the build that launched and the one that did not. What changed instead: a launch that dies now leaves a report. `MainActivity` catches `Throwable` around plugin attach, a native uncaught handler writes `Downloads/nabd-native-crash.txt`, Android's `ApplicationExitInfo` history is read on the next launch, and a launch marker turns the next start into the recovery screen. Commits `4be7900`, `b1c8cd7`, this one. Root cause still open: it needs one logcat or one error file from his phone. |
+| 2 | Emulator integration tests on the release build | Open | L0 | Needs CI (problem 15) first. This box has no `/dev/kvm`, 1 vCPU and ~2 GB of RAM, so a local emulator is not realistic. |
+| 3 | Calls (voice and video) | Open | L0 | Not built. Signalling payload exists in the protocol; no `flutter_webrtc`, no call UI, no TURN. |
+| 4 | Mesh mode | Partial | L1 | The store-carry-forward queue is real and tested (hop limit, TTL, dedupe, refusing malformed bundles: 10 cases in `test/mesh/mesh_test.dart`). No radio: no Nearby Connections, no BLE, so a phone cannot hand a bundle to another phone. Marked L1 because a queue is not mesh. |
+| 5 | Group attachments | Open | L0 | Not built: attachments are 1:1 only and throw for a group. |
+| 6 | Capsules (time lock) | Partial | L1 | A display lock: the bubble hides the body until the time passes, proven through the relay. Not cryptography; the body sits in the local encrypted database. Real drand/tlock is not built. |
+| 7 | Status seen-by | Open | L0 | Not built. |
+| 8 | Video compression | Open | L0 | Not built. Photos are compressed by the system picker; video is sent as it is. |
+| 9 | Tone Guard | Partial | L1 | A rule list (insults in English, French, darija/MSA, blame phrases, shouting, piled punctuation), opt-in, with a real cancellable 30-second outbox hold and a soften suggestion that is never sent on its own. 25 unit cases plus 3 relay cases. No classifier. |
+| 10 | Duress PIN | Partial | L1 | A second PIN opens a decoy persona whose chats are separate; the real personas are filtered out of the list. One encrypted database with per-persona keys, not two databases, so the honest limit stands: someone with the real key can read both. No alert to trusted contacts yet. |
+| 11 | Place capsules | Partial | L1 | A 200 m circle, coordinates in the payload, distance checked on the receiving device, no fix means locked. A soft lock by construction: the phone reports its own location. |
+| 12 | Signing | Partial | L1 | Every APK so far is signed with this box's Android debug key (`ce118c76...d3aa`). 0.1.0 was signed with a different key on the GitHub runner (`ab6343...dd46`) and carries a higher versionCode, so it can never be updated in place. A real release keystore is prepared in the next step; the switch costs one uninstall. |
+| 13 | iOS | Open | L0 | No macOS build has ever run. Needs a GitHub macOS runner job with `--no-codesign`. |
+| 14 | Real server (push, rate limits, math) | Partial | L1 | A Cloudflare Worker relay is live and every relay test runs against it: blobs, envelopes, auth. It is still polled by the app, not pushed over WebSocket; rate limits are per-identity token buckets in the Worker. `docs/WORKER.md` documents it. No load test yet. |
+| 15 | CI | Open | L0 | GitHub is blocked: both of the user's GitHub accounts are suspended. Workflows will be written and linted here, but they cannot be executed until a repository exists. |
+
+## What is proven, and how
+
+Every "proven" claim below means: a test drives the real code path, and where it
+crosses the network it goes through the live Worker relay.
+
+- Identity, keys, add-contact, 1:1 text, groups, attachments, voice notes,
+  reply/reaction/edit/delete/typing/receipts/expiry, search, backup: relay tests.
+- Capsules (time and place), photo statuses, Tone Guard's hold: relay tests.
+- Duress space selection, capsule arithmetic, tone rules, mesh queue rules,
+  startup log and recovery screen: unit and widget tests.
+
+The full suite: `cd app && flutter test --dart-define=NABD_TEST_RELAY=https://nabd-relay.03pu17.workers.dev`.
+
+## Not proven, and not claimed
+
+Anything on a phone. The Downloads log write, the native crash handler, the
+`ApplicationExitInfo` read, screenshot blocking, notifications and every Settings
+screen have only been compiled and unit-tested where they can be.
