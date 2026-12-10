@@ -205,3 +205,17 @@ Every choice made without asking the user, and why. Newest last.
     dependency, and it does the compression on the device where the brief asked
     for it. 70 keeps a phone photo at a few hundred kilobytes with no visible
     loss at status size.
+46. **Mesh mode stops at the queue, and says so.** The store-carry-forward rules
+    (hop limit, TTL, dedupe, refusing a stranger's malformed bundle) are real,
+    persisted in the encrypted database and covered by 10 tests. The radio is
+    not built. A queue with no transport delivers nothing, so the feature row
+    stays Not done; shipping an unproven Nearby/BLE plugin would add exactly the
+    kind of attach-time risk that the launch work exists to remove.
+47. **The schema version moved to 2 for one table.** `mesh_bundles` arrives with
+    an explicit migration from version 1 rather than a wipe, because an app that
+    asks someone to start over to gain a table is not an app that respects their
+    history. The migration is one CREATE TABLE plus two indexes.
+48. **No calls.** Signalling already exists in the protocol, but a WebRTC client
+    needs a plugin, a TURN fallback and a device to hear anything through. It
+    stays Not done, with the requirement written down, rather than a screen that
+    opens a call that cannot connect.

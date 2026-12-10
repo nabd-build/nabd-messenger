@@ -10,7 +10,7 @@ import 'package:sqflite_sqlcipher/sqflite.dart';
 import '../models/models.dart';
 
 /// Schema version. Bumped only with a migration in [_migrate].
-const int nabdSchemaVersion = 1;
+const int nabdSchemaVersion = 2;
 
 const String _schema = '''
 CREATE TABLE personas (
@@ -175,6 +175,18 @@ CREATE TABLE settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE mesh_bundles (
+  id TEXT PRIMARY KEY,
+  recipient TEXT NOT NULL,
+  sender TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  hops INTEGER NOT NULL DEFAULT 0,
+  max_hops INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX mesh_bundles_recipient ON mesh_bundles(recipient);
+CREATE INDEX mesh_bundles_expiry ON mesh_bundles(expires_at);
 ''';
 
 /// Thin, typed wrapper over the encrypted SQLite database.
@@ -250,11 +262,25 @@ class NabdDatabase {
   }
 
   static Future<void> _migrate(Database db, int from, int to) async {
-    // Version 1 is the first public schema, so there is nothing to migrate yet.
-    // When a version 2 arrives it goes here, and the app must keep working with
-    // an old database instead of asking the user to start over.
+    // An old database must keep working instead of asking the user to start
+    // over, so each step adds only what it needs.
     if (from < 1) {
       await _createSchema(db);
+    }
+    if (from == 1) {
+      await db.execute('''
+CREATE TABLE mesh_bundles (
+  id TEXT PRIMARY KEY,
+  recipient TEXT NOT NULL,
+  sender TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  hops INTEGER NOT NULL DEFAULT 0,
+  max_hops INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+)''');
+      await db.execute('CREATE INDEX mesh_bundles_recipient ON mesh_bundles(recipient)');
+      await db.execute('CREATE INDEX mesh_bundles_expiry ON mesh_bundles(expires_at)');
     }
   }
 
