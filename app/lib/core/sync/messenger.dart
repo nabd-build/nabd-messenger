@@ -420,6 +420,30 @@ class MessengerService {
     }
   }
 
+  /// Posts a photo status: the picture is sealed and uploaded as a blob, and the
+  /// status carries the key so each recipient can decrypt it. The relay only
+  /// ever holds the sealed bytes, exactly as it does for a chat attachment.
+  Future<String> postPhotoStatus({
+    required Uint8List bytes,
+    required String mimeType,
+    required String fileName,
+    String caption = '',
+  }) async {
+    final key = randomBytes(32);
+    final nonce = randomBytes(aeadNonceLength);
+    final sealed = await aeadSeal(key: key, nonce: nonce, plaintext: bytes);
+    final blobId = await relay.uploadBlob(sealed);
+    final media = <String, dynamic>{
+      'blob': blobId,
+      'key': b64u(key),
+      'nonce': b64u(nonce),
+      'mime': mimeType,
+      'name': fileName,
+      'size': bytes.length,
+    };
+    return postStatus(body: caption, kind: MessageKind.image, media: media);
+  }
+
   /// Posts a status: a short update that lives for 24 hours and goes to every
   /// contact this persona has. Nothing is stored on the relay beyond the
   /// encrypted envelope.

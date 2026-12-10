@@ -6,7 +6,6 @@
 // carries the log with it, and the screen offers the save button and says
 // honestly when the write did not happen.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:nabd/core/platform/crash_reporter.dart';
 import 'package:nabd/core/platform/diagnostics.dart';
 import 'package:nabd/core/platform/startup_log.dart';

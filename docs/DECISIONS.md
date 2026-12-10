@@ -193,3 +193,15 @@ Every choice made without asking the user, and why. Newest last.
     scoped Downloads entry, it falls back to the app's external files directory.
     The failure screen also has a "Save the log to Downloads" button that reports
     where the file landed, or says plainly that it could not write.
+44. **A photo status is a status with a sealed blob, not a new payload kind.**
+    `postStatus` already took a kind and a media map, so a photo is
+    `kind=image` plus the same `{blob, key, nonce, mime, name, size}` shape an
+    attachment uses. That kept the wire format unchanged (an older build still
+    receives the status, it just shows the file name), and it means the relay
+    holds one kind of object for both features.
+45. **The picker compresses, not the app.** `file_picker` takes a
+    `compressionQuality`, which asks the platform's own image pipeline to shrink
+    the picture before it is read. That is one line instead of an image codec
+    dependency, and it does the compression on the device where the brief asked
+    for it. 70 keeps a phone photo at a few hundred kilobytes with no visible
+    loss at status size.

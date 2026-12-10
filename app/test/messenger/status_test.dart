@@ -1,4 +1,7 @@
 // A status: posted once, delivered to every contact, and gone after 24 hours.
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nabd/core/crypto/keys.dart';
 import 'package:nabd/core/db/database.dart';
@@ -72,6 +75,65 @@ void main() {
     await alice.db.purgeExpiredStatuses(tomorrow);
     expect(await alice.db.statuses(0), isEmpty);
     expect(id, isNotEmpty);
+
+    await alice.messenger.dispose();
+    await bob.messenger.dispose();
+    await alice.db.close();
+    await bob.db.close();
+  }, skip: hasRelay ? false : 'set NABD_TEST_RELAY to run this against a live relay');
+
+  test('a photo status arrives sealed and decrypts on the other device', () async {
+    final alice = await _device();
+    final bob = await _device();
+
+    await alice.db.upsertContact(Contact(
+      identity: bob.keys.identity,
+      personaIndex: 0,
+      name: 'Bob',
+      createdAt: DateTime.now(),
+    ));
+    await bob.db.upsertContact(Contact(
+      identity: alice.keys.identity,
+      personaIndex: 0,
+      name: 'Alice',
+      createdAt: DateTime.now(),
+    ));
+
+    // A real 1x1 PNG header and body, padded, so the bytes are a picture rather
+    // than random noise even though nothing decodes them in this test.
+    final png = Uint8List.fromList(<int>[
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+      ...List<int>.generate(4096, (i) => (i * 7) % 256),
+    ]);
+
+    await alice.messenger.postPhotoStatus(
+      bytes: png,
+      mimeType: 'image/png',
+      fileName: 'sunset.png',
+      caption: 'from the roof',
+    );
+    expect(await bob.messenger.pollOnce(), 1, reason: 'bob receives the photo status');
+
+    final onBob = await bob.db.statuses(0);
+    expect(onBob, hasLength(1));
+    final row = onBob.single;
+    expect(row['kind'], 'image');
+    expect(row['body'], 'from the roof');
+    expect(row['media'], isNotNull);
+
+    final media = jsonDecode(row['media'] as String) as Map<String, dynamic>;
+    expect(media['mime'], 'image/png');
+    expect(media['name'], 'sunset.png');
+    expect(media['size'], png.length);
+
+    // The picture comes back byte-identical, decrypted on Bob's device.
+    final opened = await bob.messenger.openAttachment(media);
+    expect(opened, equals(png));
+
+    // Alice's own copy carries the same sealed blob.
+    final own = await alice.db.statuses(0);
+    final ownMedia = jsonDecode(own.single['media'] as String) as Map<String, dynamic>;
+    expect(ownMedia['blob'], media['blob']);
 
     await alice.messenger.dispose();
     await bob.messenger.dispose();

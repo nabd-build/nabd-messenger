@@ -1,6 +1,8 @@
 // Status: short updates that live for 24 hours and go to your contacts.
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,6 +15,55 @@ class StatusScreen extends ConsumerStatefulWidget {
 
   @override
   ConsumerState<StatusScreen> createState() => _StatusScreenState();
+}
+
+/// A photo status, decrypted on this device. The relay never had the key.
+class _StatusPhoto extends StatefulWidget {
+  const _StatusPhoto({required this.load});
+
+  final Future<Uint8List> Function() load;
+
+  @override
+  State<_StatusPhoto> createState() => _StatusPhotoState();
+}
+
+class _StatusPhotoState extends State<_StatusPhoto> {
+  Uint8List? _bytes;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final bytes = await widget.load();
+      if (!mounted) return;
+      setState(() => _bytes = bytes);
+    } on Object {
+      if (!mounted) return;
+      setState(() => _failed = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_bytes != null) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: Image.memory(_bytes!, width: 48, height: 48, fit: BoxFit.cover),
+      );
+    }
+    return SizedBox(
+      width: 48,
+      height: 48,
+      child: _failed
+          ? const Icon(Icons.broken_image_outlined)
+          : const Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))),
+    );
+  }
 }
 
 class _StatusScreenState extends ConsumerState<StatusScreen> {
@@ -57,6 +108,46 @@ class _StatusScreenState extends ConsumerState<StatusScreen> {
     if (mounted) setState(() => _busy = false);
   }
 
+  /// Posts a photo as a status. The picker compresses the image on the device
+  /// before the bytes reach us, and the messenger seals and uploads it, so the
+  /// relay only ever holds ciphertext.
+  Future<void> _postPhoto() async {
+    final services = ref.read(appControllerProvider).services;
+    if (services == null || _busy) return;
+    final List<PlatformFile> picked;
+    try {
+      picked = await FilePicker.pickFiles(type: FileType.image, compressionQuality: 70);
+    } on Object catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      return;
+    }
+    if (picked.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      final file = picked.first;
+      final bytes = await file.xFile.readAsBytes();
+      final extension = file.extension?.toLowerCase() ?? 'jpg';
+      final mime = switch (extension) {
+        'png' => 'image/png',
+        'gif' => 'image/gif',
+        'webp' => 'image/webp',
+        'heic' => 'image/heic',
+        _ => 'image/jpeg',
+      };
+      await services.messenger.postPhotoStatus(
+        bytes: bytes,
+        mimeType: mime,
+        fileName: file.name,
+        caption: _body.text.trim(),
+      );
+      _body.clear();
+      await _load();
+    } on Object catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
   String _authorName(String identity, L10n l10n) {
     final services = ref.read(appControllerProvider).services;
     if (services != null && identity == services.identity) return l10n.you;
@@ -88,6 +179,11 @@ class _StatusScreenState extends ConsumerState<StatusScreen> {
                 ),
                 const SizedBox(width: 8),
                 IconButton(
+                  tooltip: l10n.photo,
+                  icon: const Icon(Icons.add_photo_alternate_outlined),
+                  onPressed: _postPhoto,
+                ),
+                IconButton(
                   tooltip: l10n.send,
                   icon: const Icon(Icons.send),
                   onPressed: _post,
@@ -111,13 +207,18 @@ class _StatusScreenState extends ConsumerState<StatusScreen> {
                           : DateTime.fromMillisecondsSinceEpoch(createdAt).toLocal().toString().split('.').first;
                       final media = row['media'] as String?;
                       final kind = row['kind'] as String? ?? 'text';
+                      final attachment = media == null ? null : jsonDecode(media) as Map<String, dynamic>;
+                      final messenger = state.services?.messenger;
                       return ListTile(
-                        leading: CircleAvatar(child: Text(_authorName(author, l10n).characters.first)),
+                        leading: kind == 'image' && attachment != null && messenger != null
+                            ? _StatusPhoto(load: () => messenger.openAttachment(attachment))
+                            : CircleAvatar(child: Text(_authorName(author, l10n).characters.first)),
                         title: Text(_authorName(author, l10n)),
                         subtitle: Text(
                           <String>[
                             (row['body'] as String? ?? ''),
-                            if (media != null) '[$kind] ${(jsonDecode(media) as Map<String, dynamic>)['name'] ?? ''}',
+                            if (attachment != null && kind != 'image')
+                              '[$kind] ${attachment['name'] ?? ''}',
                             when,
                           ].where((line) => line.isNotEmpty).join('\n'),
                           style: theme.textTheme.bodyMedium,
