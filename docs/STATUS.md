@@ -33,6 +33,18 @@ Nothing in this project is above L1 today. No emulator has ever run these tests
 | 14 | Real server (push, rate limits, math) | Partial | L1 | A Cloudflare Worker relay is live and every relay test runs against it: blobs, envelopes, auth. It is still polled by the app, not pushed over WebSocket; rate limits are per-identity token buckets in the Worker. `docs/WORKER.md` documents it. No load test yet. |
 | 15 | CI | Partial | L2 | Live on GitHub: https://github.com/nabd-build/nabd-messenger. First green run 48644928558 on commit 5d23117, all three jobs: Go relay (gofmt, vet, test -race), Flutter app (analyze --fatal-infos, test with coverage), and the client driven end to end against a relay built and started on the runner. The full-history secret scan is clean (gitleaks 8.28.0 over 58 commits, plus a check that the GitLab and Cloudflare tokens never appear in the history), so the blocker for going public is cleared. Not yet L3: the emulator job has not run, and the release job has not produced a signed artifact on a runner. |
 
+## Self test (one phone, nobody else)
+
+Settings > Self test runs one message through this phone: two identities derived
+on the device, the X3DH handshake, the double ratchet, an envelope to the real
+relay and back, and a throwaway encrypted database written and read back. Each
+stage reports pass, fail or skipped with a reason. With no connection the local
+stages still pass and the network stages say they were skipped.
+
+Level L1: built, unit-tested, and compiled into 0.4.0, never run on a phone. It
+becomes L3 only when the user runs it himself. It proves one phone can complete
+the whole path; it does not prove delivery between two real phones.
+
 ## What is proven, and how
 
 Every "proven" claim below means: a test drives the real code path, and where it

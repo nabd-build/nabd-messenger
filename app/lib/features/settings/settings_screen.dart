@@ -11,6 +11,7 @@ import '../../core/safety/urgency.dart';
 import '../../core/state/app_controller.dart';
 import '../../core/sync/backup.dart';
 import '../memory/memory_lane_screen.dart';
+import '../selftest/self_test_screen.dart';
 
 /// The settings screen.
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -325,6 +326,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ]),
           _Section(title: l10n.security, children: <Widget>[
+            ListTile(
+              leading: const Icon(Icons.verified_outlined),
+              title: Text(l10n.selfTest),
+              subtitle: Text(l10n.selfTestNotPerson),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => SelfTestScreen(
+                    relayUrl: _relay.text.trim().isEmpty ? defaultRelayUrl : _relay.text.trim(),
+                    l10n: l10n,
+                  ),
+                ),
+              ),
+            ),
             ListTile(
               leading: const Icon(Icons.lock_outline),
               title: Text(l10n.appLock),

@@ -57,6 +57,16 @@ class L10n {
       'addPersona': 'Add persona',
       'switchPersona': 'Switch persona',
       'security': 'Security',
+      'selfTest': 'Self test',
+      'selfTestBody':
+          'Runs one message through this phone: the same keys, encryption, relay and database a real chat uses, with a second identity made just for the test and thrown away afterwards. Nobody else is involved.',
+      'selfTestNotPerson': 'Self test, not a real person. Nothing here is sent to anyone.',
+      'selfTestRun': 'Run the test',
+      'selfTestRunning': 'Running...',
+      'selfTestOffline':
+          'No connection to the relay, so the network stages were skipped. Everything that runs on the phone passed.',
+      'selfTestSeconds': 'Finished in {n} seconds.',
+
       'appLock': 'App lock',
       'appLockBody': 'Ask for a PIN or fingerprint when the app opens.',
       'duressPin': 'Duress PIN',
@@ -223,6 +233,16 @@ class L10n {
       'addPersona': 'زيد شخصية',
       'switchPersona': 'بدل الشخصية',
       'security': 'الأمان',
+      'selfTest': 'اختبار ذاتي',
+      'selfTestBody':
+          'يمرّر رسالة واحدة عبر هذا الهاتف: نفس المفاتيح والتشفير والخادم وقاعدة البيانات التي يستعملها أي محادثة حقيقية، بهوية ثانية تُنشأ للاختبار وحده ثم تُمحى. لا يشارك أحد.',
+      'selfTestNotPerson': 'اختبار ذاتي، وليس شخصاً حقيقياً. لا شيء هنا يُرسل إلى أحد.',
+      'selfTestRun': 'ابدأ الاختبار',
+      'selfTestRunning': 'جارٍ...',
+      'selfTestOffline':
+          'لا اتصال بالخادم، لذلك تُخطّيت مراحل الشبكة. كل ما يعمل على الهاتف نجح.',
+      'selfTestSeconds': 'انتهى في {n} ثانية.',
+
       'appLock': 'قفل التطبيق',
       'appLockBody': 'طلب كود ولا بصمة مللي كتحل التطبيق.',
       'duressPin': 'كود الإكراه',
@@ -389,6 +409,16 @@ class L10n {
       'addPersona': 'Ajouter un persona',
       'switchPersona': 'Changer de persona',
       'security': 'Securite',
+      'selfTest': 'Test automatique',
+      'selfTestBody':
+          'Fait passer un message par ce telephone : les memes cles, le meme chiffrement, le meme relais et la meme base de donnees qu\'une vraie conversation, avec une seconde identite creee pour le test puis effacee. Personne d\'autre n\'est implique.',
+      'selfTestNotPerson': 'Test automatique, pas une vraie personne. Rien ici n\'est envoye a quelqu\'un.',
+      'selfTestRun': 'Lancer le test',
+      'selfTestRunning': 'En cours...',
+      'selfTestOffline':
+          'Pas de connexion au relais, les etapes reseau ont donc ete ignorees. Tout ce qui tourne sur le telephone a reussi.',
+      'selfTestSeconds': 'Termine en {n} secondes.',
+
       'appLock': "Verrouillage de l'application",
       'appLockBody': "Demander un code ou une empreinte a l'ouverture.",
       'duressPin': 'Code de contrainte',
@@ -558,6 +588,14 @@ class L10n {
   String get addPersona => t('addPersona');
   String get switchPersona => t('switchPersona');
   String get security => t('security');
+  String get selfTest => t('selfTest');
+  String get selfTestBody => t('selfTestBody');
+  String get selfTestNotPerson => t('selfTestNotPerson');
+  String get selfTestRun => t('selfTestRun');
+  String get selfTestRunning => t('selfTestRunning');
+  String get selfTestOffline => t('selfTestOffline');
+  String selfTestSeconds(int n) => t('selfTestSeconds').replaceAll('{n}', '$n');
+
   String get appLock => t('appLock');
   String get appLockBody => t('appLockBody');
   String get duressPin => t('duressPin');

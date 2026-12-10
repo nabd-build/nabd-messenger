@@ -36,7 +36,8 @@ reachable. It is one phone talking to itself through the same wire.
 
 ## Level
 
-L1 while it exists only in code and in tests. It becomes L3 only when the user
+Built in 0.4.0 (Settings > Self test), three tests in
+`test/features/self_test_test.dart`. L1 while it exists only in code and in tests. It becomes L3 only when the user
 runs it on his own phone and sees it pass; nobody else can grant that.
 
 ## Offline
