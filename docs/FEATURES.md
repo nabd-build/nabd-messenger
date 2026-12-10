@@ -10,12 +10,12 @@ works. **Not done** = not implemented; tracked in an issue.
 | --- | --- | --- |
 | 1:1 text chat | Working below the UI | `app/test/messenger/engine_test.dart` drives two real `MessengerService` instances over a real relay: the message leaves the outbox, arrives, and is stored on the other device. The screen that types it has still never run on a device. |
 | Group chat | Partial | sender-key crypto and engine done; no group UI yet |
-| Reactions | Built, unverified | stored and propagated as reaction payloads |
-| Replies | Built, unverified | `reply_to` on messages and in the composer |
+| Reactions | Working below the UI | `features_test.dart`: bob reacts, alice polls, the reaction is on her message with his identity |
+| Replies | Working below the UI | `features_test.dart`: the reply arrives pointing at the message it answers |
 | Forward | Working below the UI | `forwardMessage` keeps the body and, for media, the same sealed blob; the copy is a new message with its own id. Long-press, Forward, pick a chat. Proven in `engine_test.dart`; the dialog has not run on a device. |
-| Edit / delete for everyone | Built, unverified | edit + delete payloads |
-| Delivery / read ticks | Built, unverified | receipt payloads |
-| Typing indicator | Built, unverified | never stored, encrypted |
+| Edit / delete for everyone | Working below the UI | `features_test.dart`: the edit and the delete both land on the other device |
+| Delivery / read ticks | Partial | Read receipts proven end to end in `features_test.dart`; delivery ticks are not separately tested |
+| Typing indicator | Working below the UI | `features_test.dart`: the signal arrives, is never stored |
 | Photos, videos, files | Built, unverified | sealed blob upload + download, no gallery picker yet |
 | Voice notes | Not done | recording plugin not added |
 | Link previews | Not done | must be generated on the sender's device |
@@ -23,7 +23,7 @@ works. **Not done** = not implemented; tracked in an issue.
 | Status (24 h) | Not done | table exists, no UI |
 | 1:1 voice/video calls | Not done | issue #8 (needs `flutter_webrtc`) |
 | Mute / archive / pin / star | Partial | columns and star action exist; mute/pin UI is minimal |
-| Disappearing messages | Built, unverified | per-chat timer, purge on schedule |
+| Disappearing messages | Partial | The expiry column and purge are proven in `features_test.dart`; the per-chat timer has no UI to set it yet |
 | App lock | Working | PIN, salted hash in secure storage |
 | Screenshot blocking | Not done | Android `FLAG_SECURE` to add |
 | Block / report | Partial | block column + flag; no report flow |

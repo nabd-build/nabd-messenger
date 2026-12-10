@@ -124,3 +124,8 @@ Every choice made without asking the user, and why. Newest last.
 32. **The in-memory test database runs the same `PRAGMA foreign_keys = ON` as
     the real one**, so a test cannot pass with orphan rows that production
     rejects.
+33. **Every 1:1 feature is now exercised end to end, not just compiled.**
+    `app/test/messenger/features_test.dart` runs reply, reaction, edit, delete,
+    typing, read receipt and expiry through two real engines over a real relay,
+    and each assertion checks the effect on the other device rather than a return
+    value. Features it does not cover stay marked unverified in the table.
