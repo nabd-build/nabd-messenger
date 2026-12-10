@@ -100,6 +100,9 @@ class L10n {
       'deleteForEveryone': 'Delete for everyone',
       'edit': 'Edit',
       'reply': 'Reply',
+      'forward': 'Forward',
+      'forwarded': 'Forwarded',
+      'pickChat': 'Send to',
       'react': 'React',
       'star': 'Star',
       'unstar': 'Unstar',
@@ -221,6 +224,9 @@ class L10n {
       'deleteForEveryone': 'حيد للجميع',
       'edit': 'بدل',
       'reply': 'رد',
+      'forward': 'حوّل',
+      'forwarded': 'تحوّل',
+      'pickChat': 'صيفط ل',
       'react': 'تفاعل',
       'star': 'نجمة',
       'unstar': 'حيد النجمة',
@@ -342,6 +348,9 @@ class L10n {
       'deleteForEveryone': 'Supprimer pour tous',
       'edit': 'Modifier',
       'reply': 'Repondre',
+      'forward': 'Transferer',
+      'forwarded': 'Transfere',
+      'pickChat': 'Envoyer a',
       'react': 'Reagir',
       'star': 'Favori',
       'unstar': 'Retirer',
@@ -466,6 +475,9 @@ class L10n {
   String get deleteForEveryone => t('deleteForEveryone');
   String get edit => t('edit');
   String get reply => t('reply');
+  String get forward => t('forward');
+  String get forwarded => t('forwarded');
+  String get pickChat => t('pickChat');
   String get react => t('react');
   String get star => t('star');
   String get unstar => t('unstar');

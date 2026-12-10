@@ -82,13 +82,11 @@ void main() {
 
     final polled = await bob.messenger.pollOnce();
     await Future<void>.delayed(const Duration(milliseconds: 200));
-    await aliceSub.cancel();
     final bobErrors = events.whereType<MessengerError>().map((e) => e.message).toList();
     expect(polled, greaterThan(0),
         reason: 'bob should have routed one envelope; alice errors: $aliceErrors; bob errors: $bobErrors');
 
     await Future<void>.delayed(const Duration(milliseconds: 300));
-    await sub.cancel();
 
     final received = events.whereType<MessageEvent>().toList();
     expect(received, isNotEmpty, reason: 'bob should emit a MessageEvent for the incoming text');
@@ -104,6 +102,21 @@ void main() {
     expect(aliceChats, hasLength(1), reason: 'alice should hold exactly one chat');
     expect(aliceChats.single.id, bobChats.single.id);
 
+    // Forwarding: a copy of that same message goes back the other way, over the
+    // same chat, and arrives as a second message on bob's side.
+    final forwarded = await alice.messenger.forwardMessage(target: chat, source: sent);
+    expect(forwarded.body, sent.body);
+    expect(forwarded.id, isNot(sent.id), reason: 'a forward is a new message, not the old one');
+
+    final polledAgain = await bob.messenger.pollOnce();
+    expect(polledAgain, 1, reason: 'bob should receive the forwarded copy');
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    final forwardedEvents = events.whereType<MessageEvent>().where((e) => e.message.id == forwarded.id);
+    expect(forwardedEvents, isNotEmpty, reason: 'the forwarded copy must arrive as its own message');
+    expect(forwardedEvents.first.message.body, 'salam from alice');
+
+    await sub.cancel();
+    await aliceSub.cancel();
     await alice.messenger.dispose();
     await bob.messenger.dispose();
     await alice.db.close();

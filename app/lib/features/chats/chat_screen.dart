@@ -301,6 +301,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 onTap: () => Navigator.of(context).pop('delete'),
               ),
             ListTile(
+              title: Text(l10n.forward),
+              leading: const Icon(Icons.forward),
+              onTap: () => Navigator.of(context).pop('forward'),
+            ),
+            ListTile(
               title: Text(message.starred ? l10n.unstar : l10n.star),
               leading: const Icon(Icons.star_outline),
               onTap: () => Navigator.of(context).pop('star'),
@@ -316,6 +321,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       await services.messenger.sendReaction(chat: chat, message: message, emoji: action.substring(6));
     } else if (action == 'delete') {
       await services.messenger.deleteMessage(chat: chat, message: message);
+    } else if (action == 'forward') {
+      final chats = await services.db.chats(personaIndex: chat.personaIndex);
+      if (!mounted) return;
+      final target = await showDialog<Chat>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: Text(l10n.pickChat),
+          children: <Widget>[
+            for (final candidate in chats)
+              SimpleDialogOption(
+                onPressed: () => Navigator.of(context).pop(candidate),
+                child: ListTile(
+                  leading: CircleAvatar(
+                    child: Text(candidate.title.isEmpty ? '?' : candidate.title.characters.first),
+                  ),
+                  title: Text(candidate.title.isEmpty ? l10n.noChats : candidate.title),
+                ),
+              ),
+          ],
+        ),
+      );
+      if (target != null) {
+        await services.messenger.forwardMessage(target: target, source: message);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.forwarded)));
+      }
     } else if (action == 'star') {
       await services.db.toggleStar(message.id, !message.starred);
     } else if (action == 'edit') {

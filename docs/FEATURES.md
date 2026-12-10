@@ -12,7 +12,7 @@ works. **Not done** = not implemented; tracked in an issue.
 | Group chat | Partial | sender-key crypto and engine done; no group UI yet |
 | Reactions | Built, unverified | stored and propagated as reaction payloads |
 | Replies | Built, unverified | `reply_to` on messages and in the composer |
-| Forward | Not done | |
+| Forward | Working below the UI | `forwardMessage` keeps the body and, for media, the same sealed blob; the copy is a new message with its own id. Long-press, Forward, pick a chat. Proven in `engine_test.dart`; the dialog has not run on a device. |
 | Edit / delete for everyone | Built, unverified | edit + delete payloads |
 | Delivery / read ticks | Built, unverified | receipt payloads |
 | Typing indicator | Built, unverified | never stored, encrypted |

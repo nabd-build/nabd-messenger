@@ -192,6 +192,53 @@ class MessengerService {
     return message;
   }
 
+  /// Sends a copy of [source] into [target], keeping its body and, for media,
+  /// the same sealed blob and key. Nothing is re-uploaded: the blob is already
+  /// encrypted and the recipient of the copy gets the key inside the payload.
+  Future<Message> forwardMessage({required Chat target, required Message source}) async {
+    final peer = target.peerIdentity;
+    if (peer == null) throw StateError('forwarding to groups is not implemented yet');
+    final now = DateTime.now();
+    final id = newNabdId();
+    final expires = target.disappearingSeconds > 0 ? now.add(Duration(seconds: target.disappearingSeconds)) : null;
+    final message = Message(
+      id: id,
+      chatId: target.id,
+      senderIdentity: selfIdentity,
+      kind: source.kind,
+      body: source.body,
+      media: source.media,
+      sentAt: now,
+      status: MessageStatus.pending,
+      urgency: source.urgency,
+      outgoing: true,
+      expiresAt: expires,
+    );
+    await db.insertMessage(message);
+    _events.add(MessageEvent(target.id, message));
+
+    final media = source.media;
+    final payload = media == null
+        ? textPayload(
+            chatId: target.id,
+            messageId: id,
+            body: source.body,
+            urgency: source.urgency.name,
+            disappearSeconds: target.disappearingSeconds > 0 ? target.disappearingSeconds : null,
+          )
+        : mediaPayload(
+            chatId: target.id,
+            messageId: id,
+            kind: source.kind.name,
+            media: media,
+            caption: source.body,
+            urgency: source.urgency.name,
+            disappearSeconds: target.disappearingSeconds > 0 ? target.disappearingSeconds : null,
+          );
+    await _queue(chat: target, peer: peer, messageId: id, payload: payload);
+    return message;
+  }
+
   /// Downloads and decrypts an attachment into memory.
   Future<Uint8List> openAttachment(Map<String, dynamic> media) async {
     final sealed = await relay.downloadBlob(media['blob'] as String);
