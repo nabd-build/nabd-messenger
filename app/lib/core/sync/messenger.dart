@@ -151,6 +151,7 @@ class MessengerService {
     required String mimeType,
     required String fileName,
     String caption = '',
+    int? durationMs,
   }) async {
     final peer = chat.peerIdentity;
     if (peer == null) throw StateError('attachments to groups are not implemented yet');
@@ -165,6 +166,7 @@ class MessengerService {
       'mime': mimeType,
       'name': fileName,
       'size': bytes.length,
+      'duration_ms': ?durationMs,
     };
     final now = DateTime.now();
     final id = newNabdId();

@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/strings.dart';
+import '../../core/media/voice_note.dart';
 import '../../core/models/models.dart';
 import '../../core/state/app_controller.dart';
 import '../../core/sync/messenger.dart';
@@ -35,6 +36,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Timer? _unlockTimer;
   Map<String, Map<String, Object?>> _capsules = const <String, Map<String, Object?>>{};
   bool _sentTyping = false;
+  final VoiceRecorder _recorder = VoiceRecorder();
+  final VoicePlayer _voicePlayer = VoicePlayer();
+  bool _recording = false;
 
   @override
   void initState() {
@@ -59,9 +63,75 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _sub?.cancel();
     _typingTimer?.cancel();
     _unlockTimer?.cancel();
+    unawaited(_recorder.dispose());
+    unawaited(_voicePlayer.dispose());
     _input.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  /// Records a voice note, then sends it as a sealed attachment. Tapping again
+  /// while recording stops and sends.
+  Future<void> _toggleRecording() async {
+    final services = ref.read(appControllerProvider).services;
+    final chat = _chat;
+    if (services == null || chat == null) return;
+    if (_recording) {
+      final take = await _recorder.stop();
+      if (!mounted) return;
+      setState(() => _recording = false);
+      if (take == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nothing was recorded')),
+        );
+        return;
+      }
+      try {
+        await services.messenger.sendAttachment(
+          chat: chat,
+          kind: MessageKind.voice,
+          bytes: take.bytes,
+          mimeType: take.mimeType,
+          fileName: take.fileName,
+          durationMs: take.durationMs,
+        );
+      } on Object catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        }
+      }
+      await _load();
+      return;
+    }
+    final started = await _recorder.start();
+    if (!mounted) return;
+    if (!started) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('The microphone is needed for a voice note')),
+      );
+      return;
+    }
+    setState(() => _recording = true);
+  }
+
+  /// Downloads, decrypts and plays one voice note.
+  Future<void> _playVoice(Message message) async {
+    final services = ref.read(appControllerProvider).services;
+    final media = message.media;
+    if (services == null || media == null) return;
+    try {
+      final bytes = await services.messenger.openAttachment(media);
+      final ok = await _voicePlayer.play(bytes);
+      if (!ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('This device cannot play that note')),
+        );
+      }
+    } on Object catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
   }
 
   Future<void> _load() async {
@@ -222,6 +292,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         capsule: _capsules[message.id],
                         l10n: l10n,
                         onLongPress: () => _showActions(message, chat, l10n),
+                        onPlayVoice: () => _playVoice(message),
                         loadMedia: services == null
                             ? null
                             : () => services.messenger.openAttachment(message.media!),
@@ -271,6 +342,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     tooltip: l10n.attachment,
                     icon: const Icon(Icons.attach_file),
                     onPressed: _pickAndSend,
+                  ),
+                  IconButton(
+                    tooltip: _recording ? 'Stop and send' : 'Voice note',
+                    icon: Icon(_recording ? Icons.stop_circle : Icons.mic_none),
+                    color: _recording ? theme.colorScheme.error : null,
+                    onPressed: chat == null ? null : _toggleRecording,
                   ),
                   IconButton(
                     tooltip: l10n.capsule,
@@ -601,6 +678,7 @@ class _Bubble extends StatelessWidget {
     this.capsule,
     this.onOpenMedia,
     this.loadMedia,
+    this.onPlayVoice,
   });
 
   final Message message;
@@ -609,6 +687,7 @@ class _Bubble extends StatelessWidget {
   final VoidCallback onLongPress;
   final Future<void> Function()? onOpenMedia;
   final Future<Uint8List> Function()? loadMedia;
+  final VoidCallback? onPlayVoice;
 
   @override
   Widget build(BuildContext context) {
@@ -651,7 +730,24 @@ class _Bubble extends StatelessWidget {
                     padding: const EdgeInsets.only(bottom: 6),
                     child: _Thumb(load: loadMedia!),
                   ),
-                if (message.kind != MessageKind.text && message.media != null)
+                if (message.kind == MessageKind.voice && message.media != null)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      IconButton(
+                        tooltip: 'Play',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.play_arrow),
+                        color: textColor,
+                        onPressed: onPlayVoice,
+                      ),
+                      Text(
+                        _durationLabel(message.media!['duration_ms']),
+                        style: TextStyle(color: textColor, fontFeatures: const <FontFeature>[FontFeature.tabularFigures()]),
+                      ),
+                    ],
+                  )
+                else if (message.kind != MessageKind.text && message.media != null)
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
@@ -659,7 +755,6 @@ class _Bubble extends StatelessWidget {
                         switch (message.kind) {
                           MessageKind.image => Icons.image_outlined,
                           MessageKind.video => Icons.videocam_outlined,
-                          MessageKind.voice => Icons.mic_none,
                           _ => Icons.insert_drive_file_outlined,
                         },
                         size: 18,
@@ -753,4 +848,13 @@ String formatRemaining(Duration left) {
   if (left.inDays > 0) return '${left.inDays}d ${left.inHours % 24}h';
   if (left.inHours > 0) return '${left.inHours}h ${left.inMinutes % 60}m';
   return '${left.inMinutes}m';
+}
+
+/// "1:05" for a voice note, from the duration stored in its media map.
+String _durationLabel(Object? value) {
+  final ms = value is num ? value.toInt() : 0;
+  final total = (ms / 1000).round();
+  final minutes = total ~/ 60;
+  final seconds = total % 60;
+  return '$minutes:${seconds.toString().padLeft(2, '0')}';
 }

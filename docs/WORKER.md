@@ -36,6 +36,12 @@ the app does not change when it points at either one.
   channel is the next step (Durable Objects).
 - **No rate limiting yet.** The Go relay has a per-identity limiter; the Worker
   answers `rate_per_minute` in `/v1/config` but does not enforce it.
+- **Blob reads are a capability, not ownership.** Any authenticated identity can
+  `GET /v1/blobs/{id}`; only `DELETE` is owner-scoped. That matches the Go relay
+  and it has to: the recipient of an attachment is never the identity that
+  uploaded the blob. An earlier version of this Worker checked the owner on read
+  and returned 403 to every recipient, which the attachment tests caught the
+  moment they ran against the Worker instead of the Go relay.
 
 ## Deploy
 

@@ -55,6 +55,7 @@ of each project is named, and the full text ships with the package.
 - `http_parser`
 - `integration_test`
 - `intl`
+- `just_audio`
 - `jni`
 - `jni_flutter`
 - `jni_util`
@@ -85,6 +86,7 @@ of each project is named, and the full text ships with the package.
 - `pub_semver`
 - `qr`
 - `qr_flutter`
+- `record`
 - `record_use`
 - `riverpod`
 - `shared_preferences`
@@ -131,3 +133,10 @@ of each project is named, and the full text ships with the package.
 The full text of every dependency's license is available from the module cache
 (`go mod download -x`) and from pub.dev for the Dart packages. CI installs from
 `pubspec.lock` and `go.sum`, so the set is reproducible.
+
+## Added for voice notes
+
+- `record` 7.2.0 - BSD-3-Clause. Microphone capture.
+- `just_audio` 0.10.6 - MIT. Playback of a decrypted note.
+- `record_android`, `record_ios`, `record_linux`, `record_macos`, `record_platform_interface`, `record_web`, `record_windows` - BSD-3-Clause. Platform implementations of `record`.
+- `audio_session`, `just_audio_platform_interface`, `just_audio_web` - MIT. Playback plumbing pulled in by `just_audio`.

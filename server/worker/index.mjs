@@ -277,11 +277,13 @@ async function handlePostBlob(request, env) {
 }
 
 async function handleGetBlob(request, env, id) {
-  const owner = await authenticate(request, env);
-  if (!owner) return err(401, 'unauthorized', 'missing or invalid session token');
-  const row = await env.DB.prepare('SELECT owner, data, expires_at FROM blobs WHERE id = ?').bind(id).first();
+  const reader = await authenticate(request, env);
+  if (!reader) return err(401, 'unauthorized', 'missing or invalid session token');
+  const row = await env.DB.prepare('SELECT data, expires_at FROM blobs WHERE id = ?').bind(id).first();
   if (!row || row.expires_at < nowSec()) return err(404, 'no_blob', 'no such blob');
-  if (row.owner !== owner) return err(403, 'forbidden', 'not your blob');
+  // Any authenticated identity may read a blob: the id is an unguessable
+  // capability, and the recipient of an attachment is never its uploader. Only
+  // deleting is restricted to the owner, exactly as the Go relay does it.
   return new Response(b64uDecode(row.data), { status: 200, headers: { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' } });
 }
 
