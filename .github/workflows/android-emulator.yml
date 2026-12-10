@@ -65,12 +65,13 @@ jobs:
           emulator-options: >-
             -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
             -camera-back none -camera-front none
-          script: |
-            cd app
-            flutter pub get
-            flutter test integration_test/ui_flow_test.dart \
-              -d emulator-5554 \
-              --dart-define=NABD_RELAY_URL=http://10.0.2.2:8080
+          # The emulator runner sends each line of `script` to its own shell, so
+          # this has to stay on one line: a `cd` on a separate line is lost.
+          script: >-
+            cd app && flutter pub get &&
+            flutter test integration_test/ui_flow_test.dart
+            -d emulator-5554
+            --dart-define=NABD_RELAY_URL=http://10.0.2.2:8080
 
       - name: Relay log on failure
         if: failure()
