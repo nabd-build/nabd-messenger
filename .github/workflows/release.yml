@@ -32,7 +32,7 @@ jobs:
       - name: Prepare signing (falls back to a generated debug key)
         working-directory: .
         env:
-          KEYSTORE_B64: ${{ secrets.NABD_KEYSTORE_BASE64 }}
+          KEYSTORE_B64: ${{ secrets.NABD_KEYSTORE_B64 }}
           KS_PASSWORD: ${{ secrets.NABD_KEYSTORE_PASSWORD }}
           KS_ALIAS: ${{ secrets.NABD_KEY_ALIAS }}
           KS_KEY_PASSWORD: ${{ secrets.NABD_KEY_PASSWORD }}
