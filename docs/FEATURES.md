@@ -16,7 +16,7 @@ works. **Not done** = not implemented; tracked in an issue.
 | Edit / delete for everyone | Working below the UI | `features_test.dart`: the edit and the delete both land on the other device |
 | Delivery / read ticks | Partial | Read receipts proven end to end in `features_test.dart`; delivery ticks are not separately tested |
 | Typing indicator | Working below the UI | `features_test.dart`: the signal arrives, is never stored |
-| Photos, videos, files | Working below the UI | `attachment_test.dart` sends 64 KiB through the real relay: sealed on the sender, uploaded as an opaque blob, downloaded and decrypted byte-identical on the other device. The composer has an attach button (file_picker) that picks a photo, video or file and sends it; that button has not run on a device. |
+| Photos, videos, files | Working below the UI | `attachment_test.dart` sends 64 KiB through the real relay: sealed on the sender, uploaded as an opaque blob, downloaded and decrypted byte-identical on the other device. The composer has an attach button (file_picker) that picks a photo, video or file and sends it; a received photo renders as an inline thumbnail, decrypted on demand and held only in memory (no plaintext on disk). Neither the picker nor the bubble has run on a device. |
 | Voice notes | Not done | recording plugin not added |
 | Link previews | Not done | must be generated on the sender's device |
 | Polls, stickers | Not done | |
@@ -41,7 +41,7 @@ works. **Not done** = not implemented; tracked in an issue.
 | E. Live typing | Not done | plain typing indicator works instead |
 | F. Duress PIN + decoy space | Not done | issue #10 |
 | G. Smart voice notes | Not done | issue #11 |
-| H. Urgency ladder + check-in | Partial | urgency is carried and shown; DND bypass and check-in flow missing |
+| H. Urgency ladder + check-in | Partial | Urgency is carried and shown. Safety check-ins are built: the screen starts one with a note, a deadline and the contacts to tell; a confirmed check-in never releases; an unconfirmed one sends the note, plus one line saying why it arrived on its own, over the normal encrypted path when the deadline passes. Proven end to end in `checkin_test.dart` (released, confirmed, not-yet-due, Arabic wording). DND bypass and the escalation timer are still missing, and the screen has not run on a device. |
 | I. Memory Lane | Partial | Screen in Settings shows what was said on this day in earlier years; the query is tested in `test/db/search_test.dart`. No embeddings, so it is date-based only. |
 | J. Presence Rooms | Not done | |
 

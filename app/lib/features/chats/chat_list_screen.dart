@@ -7,6 +7,7 @@ import '../../core/models/models.dart';
 import '../../core/state/app_controller.dart';
 import '../contacts/add_contact_screen.dart';
 import '../groups/new_group_screen.dart';
+import '../safety/checkin_screen.dart';
 import '../search/search_screen.dart';
 import '../status/status_screen.dart';
 import '../settings/settings_screen.dart';
@@ -52,6 +53,13 @@ class ChatListScreen extends ConsumerWidget {
             icon: const Icon(Icons.group_add_outlined),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const NewGroupScreen()),
+            ),
+          ),
+          IconButton(
+            tooltip: l10n.checkin,
+            icon: const Icon(Icons.shield_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const CheckinScreen()),
             ),
           ),
           IconButton(

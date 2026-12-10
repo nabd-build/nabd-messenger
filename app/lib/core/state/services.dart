@@ -8,6 +8,7 @@ import '../db/database.dart';
 import '../l10n/strings.dart';
 import '../models/models.dart';
 import '../net/relay_client.dart';
+import '../safety/checkin.dart';
 import '../sync/messenger.dart';
 import '../sync/session_manager.dart';
 
@@ -39,6 +40,16 @@ class Services {
   String get identity => keys.identity;
 
   L10n get l10n => L10n(locale.languageCode);
+
+  /// Check-ins read and write through the same database and messenger, so this
+  /// is built on demand rather than stored.
+  CheckinService get checkin => CheckinService(
+        db: db,
+        messenger: messenger,
+        personaIndex: persona.index,
+        personaName: persona.name,
+        l10n: l10n,
+      );
 
   Services copyWith({Persona? persona, Locale? locale, ThemeMode? themeMode}) => Services(
         db: db,

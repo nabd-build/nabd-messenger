@@ -142,6 +142,23 @@ class L10n {
       'done': 'Done',
       'copy': 'Copy',
       'copied': 'Copied',
+      'checkinStart': 'Start a check-in',
+      'checkinBody': 'If you do not confirm before the deadline, Nabd sends this note to the people you pick.',
+      'checkinNote': 'Note',
+      'checkinNoteHint': 'Where you are going, what you are doing',
+      'checkinWho': 'Who gets the note',
+      'checkinConfirmBy': 'Confirm by',
+      'checkinSafe': 'I am safe',
+      'checkinRunning': 'Running check-ins',
+      'checkinNone': 'No check-in running',
+      'checkinStarted': 'Check-in started',
+      'checkinOverdue': 'deadline passed',
+      'checkinNeedContact': 'Add a contact first, so there is someone to send the note to',
+      'checkinRelease': "{name}'s safety check-in was not confirmed before {when}. This message was sent automatically by Nabd.",
+      'min30': '30 minutes',
+      'hour1': '1 hour',
+      'hour4': '4 hours',
+      'hour24': '24 hours',
     },
     'ar': <String, String>{
       'appName': 'نبض',
@@ -266,6 +283,23 @@ class L10n {
       'done': 'تم',
       'copy': 'نسخ',
       'copied': 'تنسخ',
+      'checkinStart': 'بدا تأكيد السلامة',
+      'checkinBody': 'إلا ما أكدتيش قبل الوقت، نبض كيصيفط هاد الملاحظة للناس اللي كتختاري.',
+      'checkinNote': 'ملاحظة',
+      'checkinNoteHint': 'فين غادي، شنو كدير',
+      'checkinWho': 'شكون كيوصلو',
+      'checkinConfirmBy': 'أكّد قبل',
+      'checkinSafe': 'أنا بخير',
+      'checkinRunning': 'تأكيدات خدامة',
+      'checkinNone': 'ما كاين حتى تأكيد',
+      'checkinStarted': 'تأكيد السلامة بدا',
+      'checkinOverdue': 'فات الوقت',
+      'checkinNeedContact': 'زيد واحد فالاتصالات باش يكون شكون كيوصلو',
+      'checkinRelease': 'تأكيد السلامة ديال {name} ما تأكدش قبل {when}. هاد الرسالة تصيفطت أوتوماتيكيا من نبض.',
+      'min30': '30 دقيقة',
+      'hour1': 'ساعة',
+      'hour4': '4 سويعات',
+      'hour24': '24 ساعة',
     },
     'fr': <String, String>{
       'appName': 'Nabd',
@@ -390,6 +424,23 @@ class L10n {
       'done': 'Termine',
       'copy': 'Copier',
       'copied': 'Copie',
+      'checkinStart': 'Lancer un check-in de sécurité',
+      'checkinBody': "Si vous ne confirmez pas avant l'heure, Nabd envoie cette note aux personnes choisies.",
+      'checkinNote': 'Note',
+      'checkinNoteHint': 'Où vous allez, ce que vous faites',
+      'checkinWho': 'Qui reçoit la note',
+      'checkinConfirmBy': 'Confirmer avant',
+      'checkinSafe': 'Je suis en sécurité',
+      'checkinRunning': 'Check-ins en cours',
+      'checkinNone': 'Aucun check-in en cours',
+      'checkinStarted': 'Check-in lancé',
+      'checkinOverdue': 'délai dépassé',
+      'checkinNeedContact': "Ajoutez un contact d'abord, pour avoir quelqu'un à qui envoyer la note",
+      'checkinRelease': "Le check-in de {name} n'a pas été confirmé avant {when}. Ce message a été envoyé automatiquement par Nabd.",
+      'min30': '30 minutes',
+      'hour1': '1 heure',
+      'hour4': '4 heures',
+      'hour24': '24 heures',
     },
   };
 
@@ -517,4 +568,20 @@ class L10n {
   String get done => t('done');
   String get copy => t('copy');
   String get copied => t('copied');
+  String get checkinStart => t('checkinStart');
+  String get checkinBody => t('checkinBody');
+  String get checkinNote => t('checkinNote');
+  String get checkinNoteHint => t('checkinNoteHint');
+  String get checkinWho => t('checkinWho');
+  String get checkinConfirmBy => t('checkinConfirmBy');
+  String get checkinSafe => t('checkinSafe');
+  String get checkinRunning => t('checkinRunning');
+  String get checkinNone => t('checkinNone');
+  String get checkinStarted => t('checkinStarted');
+  String get checkinOverdue => t('checkinOverdue');
+  String get checkinNeedContact => t('checkinNeedContact');
+
+  /// The one line a released check-in adds under the user's own note.
+  String checkinRelease(String name, String when) =>
+      t('checkinRelease').replaceAll('{name}', name).replaceAll('{when}', when);
 }

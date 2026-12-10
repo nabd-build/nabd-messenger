@@ -770,6 +770,26 @@ class NabdDatabase {
         whereArgs: <Object?>[id],
       );
 
+  Future<Map<String, Object?>?> checkin(String id) async {
+    final rows = await db.query('checkins', where: 'id = ?', whereArgs: <Object?>[id], limit: 1);
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  /// Check-ins still waiting for an answer, whether or not the deadline passed.
+  Future<List<Map<String, Object?>>> activeCheckins() => db.query(
+        'checkins',
+        where: 'confirmed_at IS NULL AND released_at IS NULL',
+        orderBy: 'deadline_at ASC',
+      );
+
+  /// Check-ins whose deadline has passed and that nobody confirmed.
+  Future<List<Map<String, Object?>>> dueCheckins(DateTime now) => db.query(
+        'checkins',
+        where: 'confirmed_at IS NULL AND released_at IS NULL AND deadline_at <= ?',
+        whereArgs: <Object?>[now.millisecondsSinceEpoch],
+        orderBy: 'deadline_at ASC',
+      );
+
   Future<void> markCheckinReleased(String id) => db.update(
         'checkins',
         <String, Object?>{'released_at': DateTime.now().millisecondsSinceEpoch},

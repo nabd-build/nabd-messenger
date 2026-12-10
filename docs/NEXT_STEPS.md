@@ -27,7 +27,10 @@ Where to continue, in order. Every item names the files it touches.
 10. **Capsules UI + geofence**: `geolocator` for the place mode; keep the location
     on the device. Time-lock encryption (drand/tlock) is the upgrade path.
 11. **Urgency ladder**: DND bypass for emergency contacts, escalation timer.
-12. **Check-in**: UI for the `checkins` table plus the release path.
+12. ~~**Check-in**~~: done in `lib/core/safety/checkin.dart` and
+    `lib/features/safety/checkin_screen.dart`, released by the poll timer. Left:
+    a home-screen widget or notification that reminds the user before the
+    deadline.
 13. **Tone Guard**: on-device classifier; the send delay is the easy half.
 14. **Smart voice notes**: `record` plus an on-device speech model, downloaded on demand.
 15. **Duress PIN + decoy space**: a second database keyed by a second PIN.

@@ -306,9 +306,12 @@ class AppController extends Notifier<AppState> {
       _pollTimer?.cancel();
       _pollTimer = Timer.periodic(const Duration(seconds: 20), (_) {
         unawaited(services.messenger.pollOnce());
+        // A check-in whose deadline passed while the app was open goes out here.
+        unawaited(services.checkin.releaseDue());
       });
       await services.messenger.pollOnce();
       await services.messenger.flushOutbox();
+      await services.checkin.releaseDue();
     } on RelayException catch (e) {
       state = state.copyWith(relayReachable: false, error: e.message);
     } on Object catch (e) {
