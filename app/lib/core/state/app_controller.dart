@@ -18,6 +18,7 @@ import '../db/database.dart';
 import '../models/models.dart';
 import '../net/relay_client.dart';
 import '../notify/notifier.dart';
+import '../safety/duress.dart';
 import '../sync/messenger.dart';
 import '../sync/session_manager.dart';
 import 'services.dart';
@@ -55,6 +56,7 @@ class AppState {
     this.locale = const Locale('ar'),
     this.themeMode = ThemeMode.system,
     this.lockEnabled = false,
+    this.space = UnlockSpace.real,
   });
 
   final AppStatus status;
@@ -70,6 +72,13 @@ class AppState {
   final ThemeMode themeMode;
   final bool lockEnabled;
 
+  /// Which space the last unlock opened. [UnlockSpace.decoy] means the user
+  /// typed the duress PIN and must only ever see the decoy persona.
+  final UnlockSpace space;
+
+  /// Whether the app is showing the decoy space right now.
+  bool get decoy => space == UnlockSpace.decoy;
+
   AppState copyWith({
     AppStatus? status,
     Services? services,
@@ -83,6 +92,7 @@ class AppState {
     Locale? locale,
     ThemeMode? themeMode,
     bool? lockEnabled,
+    UnlockSpace? space,
     bool clearError = false,
   }) =>
       AppState(
@@ -98,6 +108,7 @@ class AppState {
         locale: locale ?? this.locale,
         themeMode: themeMode ?? this.themeMode,
         lockEnabled: lockEnabled ?? this.lockEnabled,
+        space: space ?? this.space,
       );
 }
 
@@ -117,6 +128,8 @@ class AppController extends Notifier<AppState> {
   static const FlutterSecureStorage _secure = FlutterSecureStorage();
   static const String _seedKey = 'nabd.master_seed';
   static const String _pinKey = 'nabd.pin_hash';
+  static const String _duressKey = 'nabd.duress_hash';
+  static const String _decoyKey = 'nabd.decoy_persona';
   static const String _localeKey = 'nabd.locale';
   static const String _themeKey = 'nabd.theme';
   static const String _relayKey = 'nabd.relay_url';
@@ -208,15 +221,67 @@ class AppController extends Notifier<AppState> {
   Future<bool> unlock(String pin) async {
     final stored = await _secure.read(key: _pinKey);
     if (stored == null) {
-      state = state.copyWith(status: AppStatus.ready);
+      state = state.copyWith(status: AppStatus.ready, space: UnlockSpace.real);
       await _afterUnlock();
       return true;
     }
-    final candidate = _hashPin(pin, await _secure.read(key: 'nabd.pin_salt') ?? '');
+    final salt = await _secure.read(key: 'nabd.pin_salt') ?? '';
+    final duressHash = await _secure.read(key: _duressKey);
+    final space = spaceForPin(pin: pin, saltB64: salt, realHash: stored, duressHash: duressHash);
+    if (space == UnlockSpace.decoy) {
+      final services = state.services;
+      final decoyIndex = int.tryParse(await _secure.read(key: _decoyKey) ?? '');
+      if (services == null || decoyIndex == null) return false;
+      await _ensureDecoyPersona(services, decoyIndex);
+      // Switch first, then mark ready: the real personas must never be on screen
+      // for even one frame after a duress unlock.
+      await switchPersona(decoyIndex);
+      state = state.copyWith(status: AppStatus.ready, space: UnlockSpace.decoy, clearError: true);
+      await _afterUnlock();
+      return true;
+    }
+    final candidate = pinHash(pin, salt);
     if (candidate != stored) return false;
-    state = state.copyWith(status: AppStatus.ready, clearError: true);
+    state = state.copyWith(status: AppStatus.ready, space: UnlockSpace.real, clearError: true);
     await _afterUnlock();
     return true;
+  }
+
+  /// Sets the PIN that opens the decoy space. Needs the lock already on, and the
+  /// duress PIN must differ from the real one.
+  Future<bool> setDuressPin(String pin) async {
+    final stored = await _secure.read(key: _pinKey);
+    final services = state.services;
+    if (stored == null || services == null) return false;
+    final salt = await _secure.read(key: 'nabd.pin_salt') ?? '';
+    if (pin.length < 4) return false;
+    // A duress PIN equal to the real PIN would make the decoy space
+    // unreachable instead of hidden.
+    if (pinHash(pin, salt) == stored) return false;
+    final personas = await services.db.personas();
+    final index = decoyPersonaIndex(personas.map((p) => p.index));
+    await _secure.write(key: _duressKey, value: pinHash(pin, salt));
+    await _secure.write(key: _decoyKey, value: '$index');
+    await _ensureDecoyPersona(services, index);
+    return true;
+  }
+
+  /// Forgets the duress PIN. The decoy persona stays in the database, hidden.
+  Future<void> clearDuressPin() async {
+    await _secure.delete(key: _duressKey);
+    await _secure.delete(key: _decoyKey);
+  }
+
+  /// Whether a duress PIN is set.
+  Future<bool> hasDuressPin() async => (await _secure.read(key: _duressKey)) != null;
+
+  /// Creates the decoy persona row the first time it is needed.
+  Future<void> _ensureDecoyPersona(Services services, int index) async {
+    final existing = await services.db.personas();
+    if (existing.any((p) => p.index == index)) return;
+    await services.db.upsertPersona(
+      Persona(index: index, name: '', createdAt: DateTime.now(), active: false),
+    );
   }
 
   /// Turns the app lock on with [pin].
@@ -356,11 +421,18 @@ class AppController extends Notifier<AppState> {
     final requests = await services.db.contacts(personaIndex: personaIndex, includeRequests: true)
       ..removeWhere((c) => !c.requestPending);
     final personas = await services.db.personas();
+    // The decoy persona is never listed, in either space: in the real space it
+    // would give the trick away, and in the decoy space it is the only persona
+    // the user should see.
+    final decoyIndex = int.tryParse(await _secure.read(key: _decoyKey) ?? '');
+    final visible = state.decoy
+        ? personas.where((p) => p.index == decoyIndex).toList(growable: false)
+        : personas.where((p) => p.index != decoyIndex).toList(growable: false);
     state = state.copyWith(
       chats: chats,
       contacts: contacts,
       requests: requests,
-      personas: personas,
+      personas: visible,
     );
   }
 

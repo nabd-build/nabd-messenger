@@ -86,6 +86,34 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await ref.read(appControllerProvider.notifier).setQuietHours(chosen.start, chosen.end);
   }
 
+  /// Sets the PIN that opens the decoy space instead of the real chats.
+  Future<void> _setDuressPin(L10n l10n) async {
+    final controller = TextEditingController();
+    final pin = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.duressPin),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          obscureText: true,
+          maxLength: 12,
+          autofocus: true,
+        ),
+        actions: <Widget>[
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(l10n.cancel)),
+          FilledButton(onPressed: () => Navigator.of(context).pop(controller.text), child: Text(l10n.save)),
+        ],
+      ),
+    );
+    if (pin == null || pin.length < 4) return;
+    final ok = await ref.read(appControllerProvider.notifier).setDuressPin(pin);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(ok ? l10n.done : 'That PIN cannot be used here')),
+    );
+  }
+
   Future<void> _setPin(L10n l10n) async {
     final controller = TextEditingController();
     final pin = await showDialog<String>(
@@ -311,6 +339,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   }
                 },
               ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.visibility_off_outlined),
+              title: Text(l10n.duressPin),
+              subtitle: Text(l10n.duressPinBody),
+              enabled: state.lockEnabled,
+              onTap: state.lockEnabled ? () => _setDuressPin(l10n) : null,
             ),
           ]),
           _Section(title: l10n.backup, children: <Widget>[

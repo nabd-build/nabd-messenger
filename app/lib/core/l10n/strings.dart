@@ -59,6 +59,8 @@ class L10n {
       'security': 'Security',
       'appLock': 'App lock',
       'appLockBody': 'Ask for a PIN or fingerprint when the app opens.',
+      'duressPin': 'Duress PIN',
+      'duressPinBody': 'A second PIN that opens a decoy space instead of your real chats.',
       'enable': 'Enable',
       'disable': 'Disable',
       'setPin': 'Set a PIN',
@@ -208,6 +210,8 @@ class L10n {
       'security': 'الأمان',
       'appLock': 'قفل التطبيق',
       'appLockBody': 'طلب كود ولا بصمة مللي كتحل التطبيق.',
+      'duressPin': 'كود الإكراه',
+      'duressPinBody': 'كود ثاني كيحل مساحة وهمية بلاصة محادثاتك الحقيقية.',
       'enable': 'شغّل',
       'disable': 'طفي',
       'setPin': 'حط كود',
@@ -357,6 +361,8 @@ class L10n {
       'security': 'Securite',
       'appLock': "Verrouillage de l'application",
       'appLockBody': "Demander un code ou une empreinte a l'ouverture.",
+      'duressPin': 'Code de contrainte',
+      'duressPinBody': 'Un second code qui ouvre un espace leurre au lieu de vos vraies conversations.',
       'enable': 'Activer',
       'disable': 'Desactiver',
       'setPin': 'Definir un code',
@@ -509,6 +515,8 @@ class L10n {
   String get security => t('security');
   String get appLock => t('appLock');
   String get appLockBody => t('appLockBody');
+  String get duressPin => t('duressPin');
+  String get duressPinBody => t('duressPinBody');
   String get enable => t('enable');
   String get disable => t('disable');
   String get setPin => t('setPin');
