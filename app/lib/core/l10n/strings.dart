@@ -142,6 +142,9 @@ class L10n {
       'done': 'Done',
       'copy': 'Copy',
       'copied': 'Copied',
+      'capsuleHint': 'Type the message first, then choose when it unlocks',
+      'capsuleNote': 'The text stays hidden in the app until then. This is a display lock, not time-lock encryption yet.',
+      'capsuleGroupUnsupported': 'Capsules work in one-to-one chats for now',
       'checkinStart': 'Start a check-in',
       'checkinBody': 'If you do not confirm before the deadline, Nabd sends this note to the people you pick.',
       'checkinNote': 'Note',
@@ -283,6 +286,9 @@ class L10n {
       'done': 'تم',
       'copy': 'نسخ',
       'copied': 'تنسخ',
+      'capsuleHint': 'كتب الرسالة اللولة، من بعد ختار فوقاش تتحل',
+      'capsuleNote': 'النص كيبقى مخبي فالتطبيق حتى ديك الساعة. هادا قفل فالعرض، ماشي تشفير بالوقت.',
+      'capsuleGroupUnsupported': 'الكبسولات دابا غير فالمحادثات الفردية',
       'checkinStart': 'بدا تأكيد السلامة',
       'checkinBody': 'إلا ما أكدتيش قبل الوقت، نبض كيصيفط هاد الملاحظة للناس اللي كتختاري.',
       'checkinNote': 'ملاحظة',
@@ -424,6 +430,9 @@ class L10n {
       'done': 'Termine',
       'copy': 'Copier',
       'copied': 'Copie',
+      'capsuleHint': "Écrivez le message d'abord, puis choisissez quand il se déverrouille",
+      'capsuleNote': "Le texte reste caché dans l'app jusqu'à ce moment. C'est un verrou d'affichage, pas encore du chiffrement à retardement.",
+      'capsuleGroupUnsupported': 'Les capsules fonctionnent pour le moment en tête-à-tête',
       'checkinStart': 'Lancer un check-in de sécurité',
       'checkinBody': "Si vous ne confirmez pas avant l'heure, Nabd envoie cette note aux personnes choisies.",
       'checkinNote': 'Note',
@@ -568,6 +577,9 @@ class L10n {
   String get done => t('done');
   String get copy => t('copy');
   String get copied => t('copied');
+  String get capsuleHint => t('capsuleHint');
+  String get capsuleNote => t('capsuleNote');
+  String get capsuleGroupUnsupported => t('capsuleGroupUnsupported');
   String get checkinStart => t('checkinStart');
   String get checkinBody => t('checkinBody');
   String get checkinNote => t('checkinNote');

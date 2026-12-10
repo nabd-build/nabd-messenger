@@ -24,8 +24,10 @@ Where to continue, in order. Every item names the files it touches.
 
 ## Phase 4 (signature features)
 
-10. **Capsules UI + geofence**: `geolocator` for the place mode; keep the location
-    on the device. Time-lock encryption (drand/tlock) is the upgrade path.
+10. **Capsules**: time capsules are done (`chat_screen.dart` lock button,
+    `capsuleLocked`/`capsuleLockLabel`). Left: `geolocator` for the place mode
+    (keep the location on the device), group capsules, and time-lock encryption
+    (drand/tlock) so the body is not merely hidden by the UI.
 11. **Urgency ladder**: DND bypass for emergency contacts, escalation timer.
 12. ~~**Check-in**~~: done in `lib/core/safety/checkin.dart` and
     `lib/features/safety/checkin_screen.dart`, released by the poll timer. Left:

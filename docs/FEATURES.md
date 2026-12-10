@@ -36,7 +36,7 @@ works. **Not done** = not implemented; tracked in an issue.
 | --- | --- | --- |
 | A. Personas | Working | unlimited, derived per index, own keys, own relay URL |
 | B. Mesh mode | Not done | issue #9 |
-| C. Capsules (time/place/both-online) | Partial | payload + storage + time unlock; no UI, no geofence |
+| C. Capsules (time/place/both-online) | Partial | Time capsules work end to end: the lock button in a 1:1 composer sends the typed text as a capsule with a 1 h / 24 h / 7 d / 30 d unlock, the bubble shows a countdown instead of the text on both devices, and it turns readable when the time passes. Proven in `capsule_test.dart` through the real relay. The body is still in the local encrypted database while it is locked: this is a display lock, not time-lock encryption (drand/tlock is the upgrade path). Place-locked and both-online capsules, group capsules and the geofence are not built. The bubble has not run on a device. |
 | D. Tone Guard | Not done | needs an on-device model |
 | E. Live typing | Not done | plain typing indicator works instead |
 | F. Duress PIN + decoy space | Not done | issue #10 |
