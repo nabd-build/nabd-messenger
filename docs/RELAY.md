@@ -28,27 +28,20 @@ flutter build apk --release --dart-define=NABD_RELAY_URL=https://relay.example.o
 That value is only the default for a fresh install. Settings still lets anyone
 change it, which matters when a temporary address stops working.
 
-## A stable public hostname for free: an ngrok static dev domain
+## A public relay with nothing to keep running: Cloudflare Workers
 
-A quick tunnel gives a new random address every time it starts, which is useless
-if you want an install to keep working. ngrok's free plan includes one static
-dev domain per account (email and password only, no card), and the address does
-not change when the agent restarts:
+The relay the app ships pointed at is a Worker, not a server:
+`https://nabd-relay.03pu17.workers.dev`. It runs on Cloudflare's free plan, needs
+no card and no domain, and stays up with none of our machines running. The same
+code can serve your own install; [WORKER.md](WORKER.md) has the deploy steps, and
+they are two curl calls and one SQL script.
 
-```bash
-# terminal 1
-cd server && docker compose up -d
+That is the only public relay this project runs. If you want your own stable
+address for real use, either deploy the Worker on your own Cloudflare account
+(free plan, email signup, no card) or run a relay on a host you control with
+Caddy in front, described in [SELF_HOSTING.md](SELF_HOSTING.md).
 
-# terminal 2, once the account has a dev domain
-ngrok config add-authtoken <your-authtoken>
-ngrok http --domain=<your-name>.ngrok-free.dev 8080
-```
-
-The relay then answers on `https://<your-name>.ngrok-free.dev`. Set
-`NABD_TRUST_PROXY=true` so it reads the client address from the forwarded
-headers. The hostname is stable; the machine behind it still has to be running.
-
-## A public URL with no account and no card: cloudflared quick tunnel
+## A tunnel for local development only: cloudflared quick tunnel
 
 A relay on your own machine is reachable only on your network. To reach it from
 anywhere, put a tunnel in front:
@@ -87,12 +80,17 @@ For a fixed address, use a small server with Caddy in front
 (`relay.example.org { reverse_proxy 127.0.0.1:8080 }`) or a named Cloudflare
 Tunnel on a domain you own. Both are described in [SELF_HOSTING.md](SELF_HOSTING.md).
 
-## The relay behind the demo APK
+## The relay behind the shipped APK
 
-The `v0.2.0` APK was built with `NABD_RELAY_URL` pointing at a cloudflared quick
-tunnel from a development machine, so it works on install without anyone typing
-an address. Treat that address as temporary: when the tunnel stops, the app
-cannot reach the relay until you set your own in Settings.
+The current APK is built with `NABD_RELAY_URL` set to the Worker,
+`https://nabd-relay.03pu17.workers.dev`, so it works on install without anyone
+typing an address, and the address keeps working whether or not any machine of
+ours is awake. Settings, Relay server, still overrides it.
+
+Earlier builds pointed at a cloudflared quick tunnel and then at an ngrok static
+domain. Both are abandoned: a tunnel dies with the process behind it, and an
+install that keeps working cannot depend on that. Do not follow an ngrok recipe
+from an older note.
 
 ## Checking a relay end to end
 

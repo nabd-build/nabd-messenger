@@ -1,4 +1,28 @@
-# Nabd 0.2.2
+# Nabd 0.2.3
+
+`nabd-0.2.3-arm64.apk`, 39,335,364 bytes, md5
+`7b97b1f6e34a4d4983b6a051d2864267`, arm64-v8a, release build, minSdk 24,
+targetSdk 36. Release page: `v0.1.1`.
+
+The relay it points at is the Cloudflare Worker
+`https://nabd-relay.03pu17.workers.dev`, which answers whether or not any of our
+machines is running. That is the whole change of address; the protocol and the
+client contract are untouched.
+
+Also new: a startup crash reporter. `FlutterError.onError` and
+`PlatformDispatcher.onError` write the exception and stack to
+`nabd_startup_error.txt` in the app cache directory, and a failure before
+`runApp` draws a plain screen reading "Nabd could not start" with the same text
+selectable. A launch failure that happens in Dart now names itself.
+
+Honest limits: launch on a real device is still unproven, the APK carries
+armeabi-v7a and x86_64 copies of three plugin libraries it does not need (about
+15 MB of bloat), and it is debug-signed with a throwaway key.
+
+# Nabd 0.2.2 (superseded)
+
+> Superseded by 0.2.3. This build points at an ngrok tunnel that is retired, and
+> it crashes at launch on a real phone. Its relay fix is carried forward.
 
 `nabd-0.2.2-arm64.apk` points at a static relay hostname
 (`https://dreamy-churn-landing.ngrok-free.dev`) instead of a quick tunnel that

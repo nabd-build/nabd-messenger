@@ -2,8 +2,8 @@
 
 A privacy-first messenger. No phone number, no email, no ads, no trackers, no
 paid tier. The client is a real Flutter app (Android and iOS), the relay is a
-single Go binary you can run yourself, and everything the relay carries is
-encrypted on the device before it leaves.
+small Cloudflare Worker (or a single Go binary you can run yourself), and
+everything the relay carries is encrypted on the device before it leaves.
 
 > **Status: 0.1.0, early.** Phase 0 and Phase 1 of the plan are built and
 > tested; later phases are partly built. The feature table below is the honest
@@ -43,22 +43,20 @@ debug-signed unless a keystore secret is configured (`docs/BUILD.md`).
 
 ## Trying it with someone else
 
-A freshly installed app needs a relay address before it can send anything.
-There are two honest options:
+A freshly installed app needs a relay address before it can send anything. The
+default baked into the build is the relay this project runs: a Cloudflare Worker
+at `https://nabd-relay.03pu17.workers.dev`. It is public, it costs nothing, and it
+keeps answering with no machine of ours running. `docs/TEST_RELAY.md` has the
+address and two ways to check it yourself; `docs/WORKER.md` has the deploy steps
+if you want your own copy.
 
-- **The temporary test relay.** `docs/TEST_RELAY.md` holds the address of a relay
-  running behind a free Cloudflare quick tunnel. No account, no card, no cost. It
-  is public, it stops when that tunnel process stops, and its address changes on
-  every restart. The `v0.2.0` APK has the address baked in, so a fresh install
-  can send straight away; paste a different one in Settings, Relay server when it
-  dies.
-- **Your own relay.** One Go binary or one container, on a laptop, a Raspberry Pi
-  or any free tier you already have. See `docs/SELF_HOSTING.md`.
+- **Your own relay instead.** One Go binary or one container, on a laptop, a
+  Raspberry Pi or any free tier you already have. See `docs/SELF_HOSTING.md`, then
+  put its address in Settings, Relay server.
 
-The default address shipped in the app, `https://relay.nabd.chat`, is a
-placeholder: nobody runs a relay there yet, so an app left on the default cannot
-reach anyone. That is a deliberate, documented default (`docs/DECISIONS.md`), not
-a working service.
+`https://relay.nabd.chat` is a placeholder, not a working service: nobody runs a
+relay there. It is only the fallback value an old build carries
+(`docs/DECISIONS.md`), not something to point a new install at.
 
 ## iPhone
 
