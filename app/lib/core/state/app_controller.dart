@@ -17,6 +17,7 @@ import '../crypto/mnemonic.dart';
 import '../db/database.dart';
 import '../models/models.dart';
 import '../net/relay_client.dart';
+import '../notify/notifier.dart';
 import '../sync/messenger.dart';
 import '../sync/session_manager.dart';
 import 'services.dart';
@@ -123,6 +124,7 @@ class AppController extends Notifier<AppState> {
 
   StreamSubscription<MessengerEvent>? _events;
   Timer? _pollTimer;
+  NabdNotifier? _notifier;
 
   @override
   AppState build() {
@@ -280,6 +282,9 @@ class AppController extends Notifier<AppState> {
     final services = state.services;
     if (services == null) return;
     await refresh();
+    _notifier ??= NabdNotifier(services.l10n);
+    await _notifier!.init();
+    await _notifier!.requestPermission();
     unawaited(_connect(services));
   }
 
@@ -292,7 +297,9 @@ class AppController extends Notifier<AppState> {
       _events?.cancel();
       _events = services.messenger.events.listen((event) {
         switch (event) {
-          case MessageEvent():
+          case MessageEvent(:final chatId):
+            unawaited(_notifyIncoming(services, chatId));
+            unawaited(refresh());
           case ChatEvent():
             unawaited(refresh());
           case MessengerError(:final message):
@@ -317,6 +324,26 @@ class AppController extends Notifier<AppState> {
     } on Object catch (e) {
       state = state.copyWith(relayReachable: false, error: '$e');
     }
+  }
+
+  /// Raises one content-free notification for a message that just arrived, if
+  /// the quiet-hours rule allows it. Own messages and status envelopes never
+  /// notify, and nothing about the sender or the text is put in the shade.
+  Future<void> _notifyIncoming(Services services, String chatId) async {
+    final notifier = _notifier;
+    if (notifier == null || chatId == 'status') return;
+    final chat = await services.db.chat(chatId);
+    if (chat == null) return;
+    final latest = await services.db.messages(chatId, limit: 1);
+    if (latest.isEmpty || latest.first.outgoing) return;
+    final peer = chat.peerIdentity;
+    final contact = peer == null ? null : await services.db.contact(peer, services.persona.index);
+    await notifier.showMessage(
+      urgency: latest.first.urgency,
+      fromEmergencyContact: contact?.emergency ?? false,
+      quietStart: services.persona.quietStart,
+      quietEnd: services.persona.quietEnd,
+    );
   }
 
   /// Reloads the lists the UI shows.
@@ -455,6 +482,7 @@ class AppController extends Notifier<AppState> {
 
   /// Wipes this device's identity and database. Irreversible by design.
   Future<void> wipe() async {
+    await _notifier?.clear();
     final services = state.services;
     await services?.messenger.dispose();
     services?.relay.close();

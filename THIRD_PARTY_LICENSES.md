@@ -33,6 +33,11 @@ of each project is named, and the full text ships with the package.
 - `flutter`
 - `flutter_driver`
 - `flutter_lints`
+- `flutter_local_notifications`
+- `flutter_local_notifications_linux`
+- `flutter_local_notifications_platform_interface`
+- `flutter_local_notifications_web`
+- `flutter_local_notifications_windows`
 - `flutter_localizations`
 - `flutter_riverpod`
 - `flutter_secure_storage`
@@ -103,6 +108,7 @@ of each project is named, and the full text ships with the package.
 - `synchronized`
 - `term_glyph`
 - `test_api`
+- `timezone`
 - `typed_data`
 - `uuid`
 - `vector_math`

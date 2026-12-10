@@ -142,6 +142,7 @@ class L10n {
       'done': 'Done',
       'copy': 'Copy',
       'copied': 'Copied',
+      'newMessage': 'New message',
       'quietHours': 'Quiet hours',
       'quietHoursBody': 'Outside these hours only urgent messages and your emergency contacts get through.',
       'capsuleHint': 'Type the message first, then choose when it unlocks',
@@ -288,6 +289,7 @@ class L10n {
       'done': 'تم',
       'copy': 'نسخ',
       'copied': 'تنسخ',
+      'newMessage': 'رسالة جديدة',
       'quietHours': 'ساعات الهدوء',
       'quietHoursBody': 'برا من هاد الساعات، غير الرسائل المستعجلة وناس الطوارئ اللي كيدوزو.',
       'capsuleHint': 'كتب الرسالة اللولة، من بعد ختار فوقاش تتحل',
@@ -434,6 +436,7 @@ class L10n {
       'done': 'Termine',
       'copy': 'Copier',
       'copied': 'Copie',
+      'newMessage': 'Nouveau message',
       'quietHours': 'Heures calmes',
       'quietHoursBody': "En dehors de ces heures, seuls les messages urgents et vos contacts d'urgence passent.",
       'capsuleHint': "Écrivez le message d'abord, puis choisissez quand il se déverrouille",
@@ -583,6 +586,7 @@ class L10n {
   String get done => t('done');
   String get copy => t('copy');
   String get copied => t('copied');
+  String get newMessage => t('newMessage');
   String get quietHours => t('quietHours');
   String get quietHoursBody => t('quietHoursBody');
   String get capsuleHint => t('capsuleHint');

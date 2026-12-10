@@ -21,8 +21,11 @@ Where to continue, in order. Every item names the files it touches.
 8. ~~**Screenshot blocking**~~: `FLAG_SECURE` in `MainActivity.kt` plus
    `lib/core/platform/screen_security.dart`. Left: the iOS equivalent (a secure
    text field in the view hierarchy) and a device run.
-9. **Notifications**: `flutter_local_notifications`, content-free, driven by the
-   WebSocket wake.
+9. ~~**Notifications**~~: `flutter_local_notifications`, content-free, wired to
+   arriving messages and to the quiet-hours rule. Left: a device run, a tap
+   action that opens the chat, and a foreground-service or push path so a
+   message arriving while the app is closed still notifies (the app currently
+   polls only while it is running).
 
 ## Phase 4 (signature features)
 
