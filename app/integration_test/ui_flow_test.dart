@@ -1,0 +1,193 @@
+// Drives the real app on an emulator: create an identity, add a second
+// identity as a contact, send a message, and see the reply arrive.
+//
+// The second identity is the app's own crypto running inside the test, so this
+// exercises the UI, the database, the relay client and the protocol together
+// without needing a second phone.
+//
+// Needs a relay: --dart-define=NABD_RELAY_URL=http://10.0.2.2:8080 (the
+// emulator's address for the host's loopback).
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+
+import 'package:nabd/app.dart';
+import 'package:nabd/core/crypto/bytes.dart';
+import 'package:nabd/core/crypto/double_ratchet.dart';
+import 'package:nabd/core/crypto/keys.dart';
+import 'package:nabd/core/crypto/x3dh.dart';
+import 'package:nabd/core/net/relay_client.dart';
+import 'package:nabd/core/protocol/wire.dart';
+import 'package:nabd/core/state/app_controller.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('create an identity, add a contact and exchange a message',
+      (WidgetTester tester) async {
+    expect(defaultRelayUrl, isNot('https://relay.nabd.chat'),
+        reason: 'run with --dart-define=NABD_RELAY_URL=http://10.0.2.2:8080');
+
+    final peer = _Peer(await PersonaKeys.derive(generateMasterSeed(), 0));
+    await peer.publish();
+
+    await tester.pumpWidget(const NabdApp());
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+
+    // Onboarding: create identity, name it, confirm the recovery phrase.
+    await _tapPrimary(tester);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await tester.enterText(find.byType(TextField).first, 'Tester');
+    await tester.pumpAndSettle();
+    await _tapPrimary(tester);
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+    await _tapPrimary(tester);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+
+    final addContact = find.byIcon(Icons.person_add_alt);
+    expect(addContact, findsOneWidget, reason: 'expected the chat list');
+    await tester.tap(addContact);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+
+    final fields = find.byType(TextField);
+    expect(fields, findsNWidgets(2));
+    await tester.enterText(fields.at(0), 'Peer');
+    await tester.enterText(fields.at(1), peer.keys.identity);
+    await tester.pumpAndSettle();
+    await _tapPrimary(tester);
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+
+    await tester.tap(find.text('Peer').first);
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+    await tester.enterText(find.byType(TextField).last, 'salam from the emulator');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+
+    final received = await peer.waitForMessage(const Duration(seconds: 45));
+    expect(received, 'salam from the emulator');
+    await peer.reply('salam back');
+
+    var seen = false;
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(seconds: 1));
+      if (find.text('salam back').evaluate().isNotEmpty) {
+        seen = true;
+        break;
+      }
+    }
+    expect(seen, isTrue, reason: 'the reply never appeared in the chat');
+    peer.close();
+  });
+}
+
+/// Taps the first primary (filled) button on the current screen.
+Future<void> _tapPrimary(WidgetTester tester) async {
+  final buttons = find.byType(FilledButton);
+  expect(buttons, findsWidgets, reason: 'no primary button on this screen');
+  await tester.tap(buttons.first);
+  await tester.pump();
+}
+
+/// A second identity that talks to the same relay, kept in memory.
+class _Peer {
+  _Peer(this.keys);
+
+  final PersonaKeys keys;
+  final RelayClient relay = RelayClient(baseUrl: defaultRelayUrl);
+  RatchetState? _state;
+  List<int> _ad = const <int>[];
+  DhKeyPair? _spk;
+  DhKeyPair? _opk;
+  String? _chatId;
+  String? _peerIdentity;
+
+  Future<void> publish() async {
+    await relay.authenticate(keys.signing);
+    final spk = await generateDhKeyPair();
+    final opk = await generateDhKeyPair();
+    final signature = await signBytes(keys.signing, spk.publicKey);
+    await relay.publishBundle(<String, dynamic>{
+      'identity_key': b64u(keys.signing.publicKey),
+      'dh_identity': b64u(keys.dh.publicKey),
+      'spk_id': 1,
+      'spk': b64u(spk.publicKey),
+      'spk_sig': b64u(signature),
+      'opks': <Map<String, dynamic>>[
+        <String, dynamic>{'id': 1, 'pub': b64u(opk.publicKey)},
+      ],
+    });
+    _spk = spk;
+    _opk = opk;
+  }
+
+  Future<String> waitForMessage(Duration timeout) async {
+    final deadline = DateTime.now().add(timeout);
+    while (DateTime.now().isBefore(deadline)) {
+      final waiting = await relay.fetchEnvelopes();
+      for (final envelope in waiting) {
+        final opened = await _open(WireEnvelope.decode(envelope.ciphertext));
+        await relay.ackEnvelopes(<String>[envelope.id]);
+        if (opened['k'] == 'text') return opened['b'] as String;
+      }
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+    throw StateError('the peer never received a message');
+  }
+
+  Future<void> reply(String body) async {
+    final payload = textPayload(chatId: _chatId!, messageId: 'reply-1', body: body);
+    final message = await ratchetEncrypt(
+      state: _state!,
+      plaintext: utf8.encode(jsonEncode(payload)),
+      associatedData: _ad,
+    );
+    final envelope = WireEnvelope(
+      type: WireType.message,
+      from: keys.identity,
+      to: _peerIdentity!,
+      chatId: _chatId!,
+      ratchet: message,
+      associatedData: Uint8List.fromList(_ad),
+    );
+    await relay.sendEnvelope(
+      to: _peerIdentity!,
+      id: 'reply-1',
+      ciphertext: envelope.encode(),
+    );
+  }
+
+  Future<Map<String, dynamic>> _open(WireEnvelope envelope) async {
+    _peerIdentity = envelope.from;
+    _chatId = envelope.chatId;
+    if (envelope.type == WireType.init) {
+      final shared = await x3dhRespond(
+        myDhIdentity: keys.dh,
+        mySignedPreKey: _spk!,
+        myOneTimePreKey: _opk,
+        initiatorDhIdentity: b64uDecode(envelope.dhIdentity!),
+        initiatorEphemeral: b64uDecode(envelope.ephemeral!),
+      );
+      final state = await ratchetInitReceiver(sharedSecret: shared, ownRatchetKey: _spk!);
+      final plain = await ratchetDecrypt(
+        state: state,
+        message: envelope.ratchet,
+        associatedData: envelope.associatedData,
+      );
+      _state = state;
+      _ad = envelope.associatedData;
+      return jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
+    }
+    final plain = await ratchetDecrypt(
+      state: _state!,
+      message: envelope.ratchet,
+      associatedData: _ad,
+    );
+    return jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
+  }
+
+  void close() => relay.close();
+}

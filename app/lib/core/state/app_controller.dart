@@ -104,7 +104,12 @@ class AppState {
 final appControllerProvider = NotifierProvider<AppController, AppState>(AppController.new);
 
 /// The default relay. A user can change it at any time; it is only a default.
-const String defaultRelayUrl = 'https://relay.nabd.chat';
+// The shipped default. A build can point somewhere else (the emulator test
+// points at the relay on the host) without changing the shipped value.
+const String defaultRelayUrl = String.fromEnvironment(
+  'NABD_RELAY_URL',
+  defaultValue: 'https://relay.nabd.chat',
+);
 
 /// The app controller.
 class AppController extends Notifier<AppState> {
