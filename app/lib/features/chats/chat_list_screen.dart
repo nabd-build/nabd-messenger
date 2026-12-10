@@ -6,6 +6,7 @@ import '../../core/l10n/strings.dart';
 import '../../core/models/models.dart';
 import '../../core/state/app_controller.dart';
 import '../contacts/add_contact_screen.dart';
+import '../groups/new_group_screen.dart';
 import '../settings/settings_screen.dart';
 import 'chat_screen.dart';
 
@@ -28,6 +29,13 @@ class ChatListScreen extends ConsumerWidget {
             icon: const Icon(Icons.person_add_alt),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const AddContactScreen()),
+            ),
+          ),
+          IconButton(
+            tooltip: l10n.newGroup,
+            icon: const Icon(Icons.group_add_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const NewGroupScreen()),
             ),
           ),
           IconButton(
