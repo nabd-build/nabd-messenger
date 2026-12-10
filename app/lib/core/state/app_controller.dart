@@ -422,6 +422,20 @@ class AppController extends Notifier<AppState> {
     return true;
   }
 
+  /// Sets the quiet-hours window for the active persona, in minutes since
+  /// midnight. Null means no quiet hours.
+  Future<void> setQuietHours(int? start, int? end) async {
+    final services = state.services;
+    if (services == null) return;
+    final persona = services.persona.copyWith(
+      quietStart: start,
+      quietEnd: end,
+      clearQuiet: start == null || end == null,
+    );
+    await services.db.upsertPersona(persona);
+    state = state.copyWith(services: services.copyWith(persona: persona));
+  }
+
   /// Sets the display language.
   Future<void> setLocale(Locale locale) async {
     await _secure.write(key: _localeKey, value: locale.languageCode);

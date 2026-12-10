@@ -4,8 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
+import 'core/platform/screen_security.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Screenshots are blocked before anything private is drawn.
+  await ScreenSecurity.enable();
   runApp(const ProviderScope(child: NabdApp()));
 }

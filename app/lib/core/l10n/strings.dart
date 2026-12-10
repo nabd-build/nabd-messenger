@@ -142,6 +142,8 @@ class L10n {
       'done': 'Done',
       'copy': 'Copy',
       'copied': 'Copied',
+      'quietHours': 'Quiet hours',
+      'quietHoursBody': 'Outside these hours only urgent messages and your emergency contacts get through.',
       'capsuleHint': 'Type the message first, then choose when it unlocks',
       'capsuleNote': 'The text stays hidden in the app until then. This is a display lock, not time-lock encryption yet.',
       'capsuleGroupUnsupported': 'Capsules work in one-to-one chats for now',
@@ -286,6 +288,8 @@ class L10n {
       'done': 'تم',
       'copy': 'نسخ',
       'copied': 'تنسخ',
+      'quietHours': 'ساعات الهدوء',
+      'quietHoursBody': 'برا من هاد الساعات، غير الرسائل المستعجلة وناس الطوارئ اللي كيدوزو.',
       'capsuleHint': 'كتب الرسالة اللولة، من بعد ختار فوقاش تتحل',
       'capsuleNote': 'النص كيبقى مخبي فالتطبيق حتى ديك الساعة. هادا قفل فالعرض، ماشي تشفير بالوقت.',
       'capsuleGroupUnsupported': 'الكبسولات دابا غير فالمحادثات الفردية',
@@ -430,6 +434,8 @@ class L10n {
       'done': 'Termine',
       'copy': 'Copier',
       'copied': 'Copie',
+      'quietHours': 'Heures calmes',
+      'quietHoursBody': "En dehors de ces heures, seuls les messages urgents et vos contacts d'urgence passent.",
       'capsuleHint': "Écrivez le message d'abord, puis choisissez quand il se déverrouille",
       'capsuleNote': "Le texte reste caché dans l'app jusqu'à ce moment. C'est un verrou d'affichage, pas encore du chiffrement à retardement.",
       'capsuleGroupUnsupported': 'Les capsules fonctionnent pour le moment en tête-à-tête',
@@ -577,6 +583,8 @@ class L10n {
   String get done => t('done');
   String get copy => t('copy');
   String get copied => t('copied');
+  String get quietHours => t('quietHours');
+  String get quietHoursBody => t('quietHoursBody');
   String get capsuleHint => t('capsuleHint');
   String get capsuleNote => t('capsuleNote');
   String get capsuleGroupUnsupported => t('capsuleGroupUnsupported');

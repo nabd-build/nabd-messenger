@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/l10n/strings.dart';
 import '../../core/models/models.dart';
+import '../../core/safety/urgency.dart';
 import '../../core/state/app_controller.dart';
 import '../../core/sync/backup.dart';
 import '../memory/memory_lane_screen.dart';
@@ -50,6 +51,39 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _relayOk = ok;
       _relayMessage = ok ? l10n.relayOk : l10n.relayFail;
     });
+  }
+
+  /// Picks the quiet-hours window. Off clears it.
+  Future<void> _pickQuietHours(L10n l10n) async {
+    const options = <({int? start, int? end})>[
+      (start: null, end: null),
+      (start: 22 * 60, end: 7 * 60),
+      (start: 23 * 60, end: 6 * 60),
+      (start: 21 * 60, end: 8 * 60),
+    ];
+    final index = await showModalBottomSheet<int>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ListTile(title: Text(l10n.quietHours), subtitle: Text(l10n.quietHoursBody)),
+            for (var i = 0; i < options.length; i++)
+              ListTile(
+                title: Text(
+                  options[i].start == null
+                      ? l10n.off
+                      : '${formatMinuteOfDay(options[i].start!)} - ${formatMinuteOfDay(options[i].end!)}',
+                ),
+                onTap: () => Navigator.of(context).pop(i),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (index == null) return;
+    final chosen = options[index];
+    await ref.read(appControllerProvider.notifier).setQuietHours(chosen.start, chosen.end);
   }
 
   Future<void> _setPin(L10n l10n) async {
@@ -248,6 +282,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   await ref.read(appControllerProvider.notifier).addPersona(name.trim());
                 }
               },
+            ),
+          ]),
+          _Section(title: l10n.quietHours, children: <Widget>[
+            ListTile(
+              leading: const Icon(Icons.nightlight_outlined),
+              title: Text(l10n.quietHours),
+              subtitle: Text(
+                services == null || services.persona.quietStart == null || services.persona.quietEnd == null
+                    ? l10n.off
+                    : '${formatMinuteOfDay(services.persona.quietStart!)} - ${formatMinuteOfDay(services.persona.quietEnd!)}',
+              ),
+              onTap: services == null ? null : () => _pickQuietHours(l10n),
             ),
           ]),
           _Section(title: l10n.security, children: <Widget>[

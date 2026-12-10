@@ -61,14 +61,23 @@ class Persona {
   final bool active;
   final DateTime createdAt;
 
-  Persona copyWith({String? name, String? bio, String? avatarPath, String? relayUrl, bool? active}) =>
+  Persona copyWith({
+    String? name,
+    String? bio,
+    String? avatarPath,
+    String? relayUrl,
+    bool? active,
+    int? quietStart,
+    int? quietEnd,
+    bool clearQuiet = false,
+  }) =>
       Persona(
         index: index,
         name: name ?? this.name,
         bio: bio ?? this.bio,
         avatarPath: avatarPath ?? this.avatarPath,
         relayUrl: relayUrl ?? this.relayUrl,
-        quietStart: quietStart,
+        quietStart: clearQuiet ? null : (quietStart ?? this.quietStart),
         quietEnd: quietEnd,
         active: active ?? this.active,
         createdAt: createdAt,

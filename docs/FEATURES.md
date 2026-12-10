@@ -26,7 +26,7 @@ works. **Not done** = not implemented; tracked in an issue.
 | Mute / archive / pin / star | Partial | columns and star action exist; mute/pin UI is minimal |
 | Disappearing messages | Partial | The expiry column and purge are proven in `features_test.dart`; the per-chat timer has no UI to set it yet |
 | App lock | Working | PIN, salted hash in secure storage |
-| Screenshot blocking | Not done | Android `FLAG_SECURE` to add |
+| Screenshot blocking | Built, unverified | Android `FLAG_SECURE` is set in `MainActivity.onCreate` before the first frame, which also blanks the recent-apps thumbnail, and `ScreenSecurity.enable()` re-applies it through a small channel at startup. iOS has no equivalent wired yet and reports false. UNVERIFIED: no Android build could be produced from here, so the flag has not been seen working on a device. |
 | Block / report | Partial | block column + flag; no report flow |
 | Message requests | Working | first contact from a stranger lands in requests |
 
@@ -41,7 +41,7 @@ works. **Not done** = not implemented; tracked in an issue.
 | E. Live typing | Not done | plain typing indicator works instead |
 | F. Duress PIN + decoy space | Not done | issue #10 |
 | G. Smart voice notes | Not done | issue #11 |
-| H. Urgency ladder + check-in | Partial | Urgency is carried and shown. Safety check-ins are built: the screen starts one with a note, a deadline and the contacts to tell; a confirmed check-in never releases; an unconfirmed one sends the note, plus one line saying why it arrived on its own, over the normal encrypted path when the deadline passes. Proven end to end in `checkin_test.dart` (released, confirmed, not-yet-due, Arabic wording). DND bypass and the escalation timer are still missing, and the screen has not run on a device. |
+| H. Urgency ladder + check-in | Partial | The quiet-hours rule is implemented and tested (`urgency_test.dart`): a window that wraps past midnight, urgent always breaking through, important only from an emergency contact, normal waiting, and a 5-minute escalation for an unseen urgent message. Quiet hours are settable in Settings and stored on the persona row (`persona_test.dart`). Urgency is carried and shown. Safety check-ins are built: the screen starts one with a note, a deadline and the contacts to tell; a confirmed check-in never releases; an unconfirmed one sends the note, plus one line saying why it arrived on its own, over the normal encrypted path when the deadline passes. Proven end to end in `checkin_test.dart` (released, confirmed, not-yet-due, Arabic wording). DND bypass and the escalation timer are still missing, and the screen has not run on a device. |
 | I. Memory Lane | Partial | Screen in Settings shows what was said on this day in earlier years; the query is tested in `test/db/search_test.dart`. No embeddings, so it is date-based only. |
 | J. Presence Rooms | Not done | |
 

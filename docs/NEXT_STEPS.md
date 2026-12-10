@@ -18,7 +18,9 @@ Where to continue, in order. Every item names the files it touches.
 6. **Calls**: add `flutter_webrtc`, implement `CallService` on top of the `call`
    payload, a call screen, and the coturn compose file in `server/`.
 7. **Status**: UI on top of the `statuses` table and a `status` payload kind.
-8. **Screenshot blocking**: `FLAG_SECURE` on Android via a small platform channel.
+8. ~~**Screenshot blocking**~~: `FLAG_SECURE` in `MainActivity.kt` plus
+   `lib/core/platform/screen_security.dart`. Left: the iOS equivalent (a secure
+   text field in the view hierarchy) and a device run.
 9. **Notifications**: `flutter_local_notifications`, content-free, driven by the
    WebSocket wake.
 
@@ -28,7 +30,10 @@ Where to continue, in order. Every item names the files it touches.
     `capsuleLocked`/`capsuleLockLabel`). Left: `geolocator` for the place mode
     (keep the location on the device), group capsules, and time-lock encryption
     (drand/tlock) so the body is not merely hidden by the UI.
-11. **Urgency ladder**: DND bypass for emergency contacts, escalation timer.
+11. ~~**Urgency ladder**~~: the rule is in `lib/core/safety/urgency.dart` with
+    tests, and quiet hours are set in Settings. Left: the notification that
+    applies it (see 9), and marking a contact as an emergency contact in the UI
+    so the `important` rung has someone to answer to.
 12. ~~**Check-in**~~: done in `lib/core/safety/checkin.dart` and
     `lib/features/safety/checkin_screen.dart`, released by the poll timer. Left:
     a home-screen widget or notification that reminds the user before the
