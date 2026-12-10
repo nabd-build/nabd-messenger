@@ -102,6 +102,7 @@ abstract final class PayloadKind {
   static const String location = 'location';
   static const String checkin = 'checkin';
   static const String presence = 'presence';
+  static const String status = 'status';
 }
 
 /// Builds the plaintext for a text message.
@@ -258,4 +259,23 @@ Map<String, dynamic> groupPayload({
       'n': nonce,
       'ct': ciphertext,
       'ik': innerKind,
+    };
+
+/// A status update: a short post that lives for 24 hours.
+Map<String, dynamic> statusPayload({
+  required String chatId,
+  required String statusId,
+  required String body,
+  required int expiresAtSeconds,
+  String kind = 'text',
+  Map<String, dynamic>? media,
+}) =>
+    <String, dynamic>{
+      'k': PayloadKind.status,
+      'c': chatId,
+      'i': statusId,
+      'b': body,
+      'x': expiresAtSeconds,
+      'sk': kind,
+      'a': ?media,
     };

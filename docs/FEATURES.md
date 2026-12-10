@@ -20,7 +20,7 @@ works. **Not done** = not implemented; tracked in an issue.
 | Voice notes | Not done | recording plugin not added |
 | Link previews | Not done | must be generated on the sender's device |
 | Polls, stickers | Not done | |
-| Status (24 h) | Not done | table exists, no UI |
+| Status (24 h) | Partial | Text status posted from the app, delivered to every contact, gone after 24 hours; proven in `status_test.dart`. Photo statuses and a viewer with progress are not built. |
 | 1:1 voice/video calls | Not done | issue #8 (needs `flutter_webrtc`) |
 | Search across conversations | Working below the UI | FTS5 prefix search over this persona only, tested in `test/db/search_test.dart`; the screen has not run on a device |
 | Mute / archive / pin / star | Partial | columns and star action exist; mute/pin UI is minimal |

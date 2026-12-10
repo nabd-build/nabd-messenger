@@ -48,6 +48,12 @@ class CallEvent extends MessengerEvent {
   final Map<String, dynamic> data;
 }
 
+/// A status was posted or received.
+class StatusEvent extends MessengerEvent {
+  const StatusEvent(this.statusId);
+  final String statusId;
+}
+
 /// Something went wrong that the user should hear about.
 class MessengerError extends MessengerEvent {
   const MessengerError(this.message, {this.retryable = true});
@@ -399,6 +405,47 @@ class MessengerService {
     }
   }
 
+  /// Posts a status: a short update that lives for 24 hours and goes to every
+  /// contact this persona has. Nothing is stored on the relay beyond the
+  /// encrypted envelope.
+  Future<String> postStatus({String body = '', MessageKind kind = MessageKind.text, Map<String, dynamic>? media}) async {
+    final now = DateTime.now();
+    final expires = now.add(const Duration(hours: 24));
+    final id = newNabdId();
+    await db.insertStatus(<String, Object?>{
+      'id': id,
+      'persona_index': personaIndex,
+      'author_identity': selfIdentity,
+      'kind': kind.name,
+      'body': body,
+      'media': media == null ? null : jsonEncode(media),
+      'created_at': now.millisecondsSinceEpoch,
+      'expires_at': expires.millisecondsSinceEpoch,
+    });
+    _events.add(StatusEvent(id));
+
+    final payload = statusPayload(
+      chatId: 'status',
+      statusId: id,
+      body: body,
+      expiresAtSeconds: expires.millisecondsSinceEpoch ~/ 1000,
+      kind: kind.name,
+      media: media,
+    );
+    final people = await db.contacts(personaIndex: personaIndex);
+    for (final contact in people) {
+      await _queue(chat: Chat(
+        id: 'status',
+        personaIndex: personaIndex,
+        kind: 'direct',
+        peerIdentity: contact.identity,
+        title: contact.name,
+        createdAt: now,
+      ), peer: contact.identity, messageId: newNabdId(), payload: payload);
+    }
+    return id;
+  }
+
   /// A time-locked capsule: the sealed body only becomes readable at [unlockAt].
   Future<Message> sendCapsule({
     required Chat chat,
@@ -668,6 +715,23 @@ class MessengerService {
         return;
       case PayloadKind.group:
         await _routeGroup(chatId, peer, payload);
+        return;
+      case PayloadKind.status:
+        final statusId = payload['i'] as String? ?? newNabdId();
+        final expiresSeconds = payload['x'] as num?;
+        await db.insertStatus(<String, Object?>{
+          'id': statusId,
+          'persona_index': personaIndex,
+          'author_identity': peer,
+          'kind': payload['sk'] as String? ?? 'text',
+          'body': payload['b'] as String? ?? '',
+          'media': payload['a'] == null ? null : jsonEncode(payload['a']),
+          'created_at': DateTime.now().millisecondsSinceEpoch,
+          'expires_at': expiresSeconds == null
+              ? DateTime.now().add(const Duration(hours: 24)).millisecondsSinceEpoch
+              : expiresSeconds.toInt() * 1000,
+        });
+        _events.add(StatusEvent(statusId));
         return;
       case PayloadKind.text:
       case PayloadKind.media:

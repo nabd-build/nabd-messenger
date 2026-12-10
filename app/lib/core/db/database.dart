@@ -717,6 +717,16 @@ class NabdDatabase {
         orderBy: 'created_at DESC',
       );
 
+  Future<List<Map<String, Object?>>> statuses(int personaIndex, {DateTime? now}) {
+    final at = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    return db.query(
+      'statuses',
+      where: 'persona_index = ? AND expires_at > ?',
+      whereArgs: <Object?>[personaIndex, at],
+      orderBy: 'created_at DESC',
+    );
+  }
+
   Future<void> purgeExpiredStatuses(DateTime now) =>
       db.delete('statuses', where: 'expires_at <= ?', whereArgs: <Object?>[now.millisecondsSinceEpoch]);
 

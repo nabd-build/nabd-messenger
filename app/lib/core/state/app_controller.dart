@@ -299,6 +299,7 @@ class AppController extends Notifier<AppState> {
             state = state.copyWith(error: message);
           case TypingEvent():
           case CallEvent():
+          case StatusEvent():
             break;
         }
       });
