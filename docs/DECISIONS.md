@@ -129,3 +129,8 @@ Every choice made without asking the user, and why. Newest last.
     typing, read receipt and expiry through two real engines over a real relay,
     and each assertion checks the effect on the other device rather than a return
     value. Features it does not cover stay marked unverified in the table.
+34. **A group message from an unknown group creates a group chat on the member,
+    not a 1:1 chat.** Before this, `_storeIncoming` always created a `direct`
+    chat, so a member saw the group's messages in a private chat with whoever
+    wrote first. The group envelope now carries the title (`t`) and the receiver
+    records a `groups` row when it does not already have one.

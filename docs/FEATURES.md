@@ -9,7 +9,7 @@ works. **Not done** = not implemented; tracked in an issue.
 | Feature | State | Notes |
 | --- | --- | --- |
 | 1:1 text chat | Working below the UI | `app/test/messenger/engine_test.dart` drives two real `MessengerService` instances over a real relay: the message leaves the outbox, arrives, and is stored on the other device. The screen that types it has still never run on a device. |
-| Group chat | Partial | sender-key crypto and engine done; no group UI yet |
+| Group chat | Partial | Proven for three members in `group_test.dart`: sender key distributed over pairwise sessions, one sealed message reaching both members, and the chat created on a member is a group chat with the group id. No group UI yet: nothing in the app creates a group. |
 | Reactions | Working below the UI | `features_test.dart`: bob reacts, alice polls, the reaction is on her message with his identity |
 | Replies | Working below the UI | `features_test.dart`: the reply arrives pointing at the message it answers |
 | Forward | Working below the UI | `forwardMessage` keeps the body and, for media, the same sealed blob; the copy is a new message with its own id. Long-press, Forward, pick a chat. Proven in `engine_test.dart`; the dialog has not run on a device. |

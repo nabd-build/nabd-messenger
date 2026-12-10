@@ -368,6 +368,7 @@ class MessengerService {
       nonce: b64u(sealed.nonce),
       ciphertext: b64u(sealed.ciphertext),
       innerKind: PayloadKind.text,
+      title: chat.title,
     );
     for (final member in members) {
       if (member == selfIdentity) continue;
@@ -698,11 +699,43 @@ class MessengerService {
     final clear = await senderKeyDecrypt(state: state, message: message);
     await db.saveSenderKey(groupId: groupId, senderIdentity: peer, state: jsonEncode(state.toJson()));
     final inner = jsonDecode(utf8.decode(clear)) as Map<String, dynamic>;
-    await _storeIncoming(chatId, peer, inner);
+    await _storeIncoming(chatId, peer, inner, groupId: groupId, groupTitle: payload['t'] as String? ?? '');
   }
 
-  Future<void> _storeIncoming(String chatId, String peer, Map<String, dynamic> payload) async {
+  Future<void> _storeIncoming(
+    String chatId,
+    String peer,
+    Map<String, dynamic> payload, {
+    String? groupId,
+    String groupTitle = '',
+  }) async {
     var chat = await db.chat(chatId);
+    if (chat == null && groupId != null) {
+      // A group message from a group this device has never seen: keep the chat
+      // a group chat, or the member would see the group's messages in a 1:1
+      // chat with whoever happened to write first.
+      final known = await db.groups(personaIndex);
+      if (!known.any((g) => g['id'] == groupId)) {
+        await db.upsertGroup(<String, Object?>{
+          'id': groupId,
+          'persona_index': personaIndex,
+          'title': groupTitle,
+          'members': '["$peer","$selfIdentity"]',
+          'admins': '[]',
+          'created_at': DateTime.now().millisecondsSinceEpoch,
+        });
+      }
+      chat = Chat(
+        id: chatId,
+        personaIndex: personaIndex,
+        kind: 'group',
+        groupId: groupId,
+        title: groupTitle,
+        createdAt: DateTime.now(),
+      );
+      await db.upsertChat(chat);
+      _events.add(ChatEvent(chat.id));
+    }
     if (chat == null) {
       var contact = await db.contact(peer, personaIndex);
       if (contact == null) {

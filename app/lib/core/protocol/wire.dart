@@ -246,9 +246,11 @@ Map<String, dynamic> groupPayload({
   required String nonce,
   required String ciphertext,
   required String innerKind,
+  String title = '',
 }) =>
     <String, dynamic>{
       'k': PayloadKind.group,
+      if (title.isNotEmpty) 't': title,
       'c': chatId,
       'g': groupId,
       's': senderIdentity,
