@@ -29,14 +29,48 @@ build account:
 The build reads them through `--ks-pass file:` and `--key-pass file:`, so the
 password never appears in a command line, a log or a commit.
 
-**The key is not backed up yet.** If it is lost, every future update has to be
-installed as a fresh app after an uninstall, and no one can update an installed
-copy again. Three copies are needed before that matters:
+## Backup
 
-1. GitHub Actions secrets once the repository exists: `KEYSTORE_BASE64`,
-   `KEYSTORE_PASSWORD`, `KEY_ALIAS`.
-2. An encrypted copy the owner keeps somewhere he controls.
-3. A second offline copy.
+One file holds the keystore and its password:
+
+    nabd-release-key-backup.tar.gz.enc   4,464 bytes
+    sha256 7a6a552eeeea4d6c6b3a335812d15cccb1f11695b2cd763457a2e487f5cc27bc
+
+Inside is `nabd-release.jks` and `pw.txt` (store password and key password, one
+per line), packed with tar and encrypted with AES-256-CBC, PBKDF2, 200,000
+iterations, salted. The passphrase is not in this repository, not in the file,
+and not in any message: it is held by the owner, and the agent's copy lives in
+the vault as "Nabd release key backup passphrase".
+
+**Restore, with only that file and the passphrase:**
+
+    openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+      -in nabd-release-key-backup.tar.gz.enc -out keybundle.tar.gz
+    tar xzf keybundle.tar.gz          # writes nabd-release.jks and pw.txt
+
+**Prove the restore is the right key** before trusting it:
+
+    keytool -list -v -keystore nabd-release.jks -alias nabd -storepass:file pw.txt \
+      | grep SHA256
+
+That must print
+`91:CA:59:33:F9:1A:1B:0E:C6:84:F6:74:D9:06:E8:7D:E5:E2:73:1A:AF:5C:B2:7B:91:1D:C2:12:CB:AA:25:B3`.
+Any other value is the wrong key, and signing with it produces a build no
+installed copy can update.
+
+Then sign as usual:
+
+    apksigner sign --ks nabd-release.jks --ks-pass file:pw.txt \
+      --key-pass file:pw.txt --min-sdk-version 24 --out signed.apk aligned.apk
+
+Copies that must exist:
+
+1. The encrypted file above, held off the build machine.
+2. GitHub Actions secrets once the repository exists: `KEYSTORE_BASE64`
+   (base64 of the .jks), `KEYSTORE_PASSWORD`, `KEY_ALIAS=nabd`, written from the
+   files without either being displayed.
+3. A second offline copy the owner keeps, with the passphrase saved somewhere he
+   can still find in a year.
 
 ## History, honestly
 
