@@ -16,7 +16,7 @@ works. **Not done** = not implemented; tracked in an issue.
 | Edit / delete for everyone | Working below the UI | `features_test.dart`: the edit and the delete both land on the other device |
 | Delivery / read ticks | Partial | Read receipts proven end to end in `features_test.dart`; delivery ticks are not separately tested |
 | Typing indicator | Working below the UI | `features_test.dart`: the signal arrives, is never stored |
-| Photos, videos, files | Working below the UI | `attachment_test.dart` sends 64 KiB through the real relay: sealed on the sender, uploaded as an opaque blob, downloaded and decrypted byte-identical on the other device. No gallery picker yet, so nothing in the app starts an attachment. |
+| Photos, videos, files | Working below the UI | `attachment_test.dart` sends 64 KiB through the real relay: sealed on the sender, uploaded as an opaque blob, downloaded and decrypted byte-identical on the other device. The composer has an attach button (file_picker) that picks a photo, video or file and sends it; that button has not run on a device. |
 | Voice notes | Not done | recording plugin not added |
 | Link previews | Not done | must be generated on the sender's device |
 | Polls, stickers | Not done | |

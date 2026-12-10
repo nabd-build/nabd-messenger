@@ -6,6 +6,7 @@ of each project is named, and the full text ships with the package.
 
 ## Flutter client (Dart)
 
+- `android_file_picker`
 - `args`
 - `async`
 - `boolean_selector`
@@ -13,16 +14,26 @@ of each project is named, and the full text ships with the package.
 - `clock`
 - `code_assets`
 - `collection`
+- `cross_file`
 - `crypto`
 - `cryptography`
 - `cupertino_icons`
 - `cupertino_ui`
+- `dbus`
 - `fake_async`
 - `ffi`
 - `ffi_leak_tracker`
 - `file`
+- `file_picker`
+- `file_picker_darwin`
+- `file_picker_linux`
+- `file_picker_platform_interface`
+- `file_picker_web`
 - `fixnum`
+- `flutter`
+- `flutter_driver`
 - `flutter_lints`
+- `flutter_localizations`
 - `flutter_riverpod`
 - `flutter_secure_storage`
 - `flutter_secure_storage_darwin`
@@ -30,9 +41,14 @@ of each project is named, and the full text ships with the package.
 - `flutter_secure_storage_platform_interface`
 - `flutter_secure_storage_web`
 - `flutter_secure_storage_windows`
+- `flutter_test`
+- `flutter_web_plugins`
+- `fuchsia_remote_debug_protocol`
+- `glob`
 - `hooks`
 - `http`
 - `http_parser`
+- `integration_test`
 - `intl`
 - `jni`
 - `jni_flutter`
@@ -47,6 +63,7 @@ of each project is named, and the full text ships with the package.
 - `material_color_utilities`
 - `material_ui`
 - `meta`
+- `native_toolchain_c`
 - `objective_c`
 - `package_config`
 - `path`
@@ -56,8 +73,10 @@ of each project is named, and the full text ships with the package.
 - `path_provider_linux`
 - `path_provider_platform_interface`
 - `path_provider_windows`
+- `petitparser`
 - `platform`
 - `plugin_platform_interface`
+- `process`
 - `pub_semver`
 - `qr`
 - `qr_flutter`
@@ -70,13 +89,17 @@ of each project is named, and the full text ships with the package.
 - `shared_preferences_platform_interface`
 - `shared_preferences_web`
 - `shared_preferences_windows`
+- `sky_engine`
 - `source_span`
 - `sqflite_common`
+- `sqflite_common_ffi`
 - `sqflite_sqlcipher`
+- `sqlite3`
 - `stack_trace`
 - `state_notifier`
 - `stream_channel`
 - `string_scanner`
+- `sync_http`
 - `synchronized`
 - `term_glyph`
 - `test_api`
@@ -87,18 +110,12 @@ of each project is named, and the full text ships with the package.
 - `web`
 - `web_socket`
 - `web_socket_channel`
+- `webdriver`
 - `win32`
+- `windows_file_picker`
 - `xdg_directories`
+- `xml`
 - `yaml`
-
-Each package above is under a permissive license (Apache-2.0, BSD-3-Clause, MIT
-or similar) as declared in its own `LICENSE` file. The notable ones:
-
-- `cryptography` - Apache-2.0. ChaCha20-Poly1305, HKDF, Ed25519, X25519.
-- `crypto` - BSD-3-Clause. SHA-256.
-- `sqflite_sqlcipher` - BSD-2-Clause wrapper around SQLCipher (BSD-style, Zetetic).
-- `flutter_riverpod` - MIT.
-- `web_socket_channel` - BSD-3-Clause.
 
 ## Relay server (Go)
 

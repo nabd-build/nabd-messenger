@@ -1,6 +1,7 @@
 // One conversation. Everything the user does with messages happens here.
 import 'dart:async';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -93,6 +94,55 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
       }
+    }
+    await _load();
+  }
+
+  /// Picks one file and sends it as an attachment. Nothing leaves the device
+  /// unsealed: the messenger encrypts the bytes and uploads the sealed blob.
+  Future<void> _pickAndSend() async {
+    final services = ref.read(appControllerProvider).services;
+    final chat = _chat;
+    if (services == null || chat == null) return;
+    final picked = await FilePicker.pickFiles();
+    if (picked.isEmpty) return;
+    final file = picked.first;
+    final bytes = await file.xFile.readAsBytes();
+    final name = file.name;
+    final extension = file.extension?.toLowerCase() ?? '';
+    final kind = switch (extension) {
+      'jpg' || 'jpeg' || 'png' || 'gif' || 'webp' || 'heic' => MessageKind.image,
+      'mp4' || 'mov' || 'mkv' || 'webm' => MessageKind.video,
+      'm4a' || 'mp3' || 'ogg' || 'opus' || 'wav' => MessageKind.voice,
+      _ => MessageKind.file,
+    };
+    const mime = <String, String>{
+      'jpg': 'image/jpeg',
+      'jpeg': 'image/jpeg',
+      'png': 'image/png',
+      'gif': 'image/gif',
+      'webp': 'image/webp',
+      'mp4': 'video/mp4',
+      'mov': 'video/quicktime',
+      'mp3': 'audio/mpeg',
+      'm4a': 'audio/mp4',
+      'ogg': 'audio/ogg',
+      'wav': 'audio/wav',
+      'pdf': 'application/pdf',
+    };
+    try {
+      if (chat.isGroup) {
+        throw StateError('attachments to groups are not implemented yet');
+      }
+      await services.messenger.sendAttachment(
+        chat: chat,
+        kind: kind,
+        bytes: bytes,
+        mimeType: mime[extension] ?? 'application/octet-stream',
+        fileName: name,
+      );
+    } on Object catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     }
     await _load();
   }
@@ -194,6 +244,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: <Widget>[
+                  IconButton(
+                    tooltip: l10n.attachment,
+                    icon: const Icon(Icons.attach_file),
+                    onPressed: _pickAndSend,
+                  ),
                   PopupMenuButton<Urgency>(
                     tooltip: l10n.important,
                     initialValue: _urgency,
