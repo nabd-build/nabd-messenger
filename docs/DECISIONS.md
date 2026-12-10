@@ -114,3 +114,13 @@ Every choice made without asking the user, and why. Newest last.
     constraint on every incoming message: receiving a message failed to store at
     all. The column is only touched for outgoing messages, and the increment for
     incoming ones follows.
+31. **Each test device gets its own in-memory database.** `sqflite`'s default
+    single-instance cache keys on the path, and every in-memory database shares
+    the path `:memory:`, so two "devices" in one test process silently became one
+    database: the second device found the chat already there and skipped the code
+    that creates it. `openInMemory` now opens with `singleInstance: false`, and
+    the engine test asserts that each side holds exactly one chat with the same
+    id, so the sharing cannot come back unnoticed.
+32. **The in-memory test database runs the same `PRAGMA foreign_keys = ON` as
+    the real one**, so a test cannot pass with orphan rows that production
+    rejects.

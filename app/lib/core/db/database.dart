@@ -212,10 +212,14 @@ class NabdDatabase {
   /// device. The app never passes it, so the plugin stays the only path in
   /// production.
   static Future<NabdDatabase> openInMemory({DatabaseFactory? factory}) async {
+    // Same pragma as the on-disk database: a test that skips it would let
+    // orphan rows through that production rejects.
+    Future<void> configure(Database db) => db.execute('PRAGMA foreign_keys = ON');
     final database = factory == null
         ? await openDatabase(
             inMemoryDatabasePath,
             version: nabdSchemaVersion,
+            onConfigure: configure,
             onCreate: (db, version) async {
               await _createSchema(db);
             },
@@ -224,6 +228,11 @@ class NabdDatabase {
             inMemoryDatabasePath,
             options: OpenDatabaseOptions(
               version: nabdSchemaVersion,
+              // Each open must be its own database: with the default single
+              // instance, two "devices" in one test process share one
+              // connection to :memory: and quietly become one database.
+              singleInstance: false,
+              onConfigure: configure,
               onCreate: (db, version) async {
                 await _createSchema(db);
               },

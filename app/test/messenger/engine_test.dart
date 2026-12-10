@@ -96,9 +96,13 @@ void main() {
     expect(incoming.body, 'salam from alice');
     expect(incoming.outgoing, isFalse);
     expect(incoming.chatId, chat.id, reason: 'both devices must agree on the chat id');
-    expect(events.whereType<ChatEvent>(), isEmpty,
-        reason: 'KNOWN GAP: a chat created by an incoming message does not emit ChatEvent, '
-            'so the chat list does not update until it is reloaded');
+    expect(events.whereType<ChatEvent>(), isNotEmpty,
+        reason: 'a chat created by an incoming message must tell the list to redraw');
+    final bobChats = await bob.db.chats(personaIndex: 0);
+    expect(bobChats, hasLength(1), reason: 'bob should hold exactly one chat');
+    final aliceChats = await alice.db.chats(personaIndex: 0);
+    expect(aliceChats, hasLength(1), reason: 'alice should hold exactly one chat');
+    expect(aliceChats.single.id, bobChats.single.id);
 
     await alice.messenger.dispose();
     await bob.messenger.dispose();
