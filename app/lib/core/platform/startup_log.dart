@@ -13,9 +13,15 @@ class StartupLog {
   /// The file that accepted the last write, if any.
   static String? lastPath;
 
+  static final List<String> _lines = <String>[];
+
+  /// Everything this process has logged since it started, oldest first.
+  static String get text => _lines.join('\n');
+
   /// Every line starts with a timestamp so a stale file is obvious.
   static void line(String text) {
     final entry = '${DateTime.now().toIso8601String()} $text\n';
+    _lines.add(entry.trimRight());
     for (final file in _targets()) {
       try {
         file.writeAsStringSync(entry, mode: FileMode.append, flush: true);

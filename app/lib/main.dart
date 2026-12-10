@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
 import 'core/platform/crash_reporter.dart';
+import 'core/platform/diagnostics.dart';
 import 'core/platform/screen_security.dart';
 import 'core/platform/startup_log.dart';
 
@@ -16,6 +17,12 @@ Future<void> main() async {
   StartupLog.line('binding ready');
   // Hooks next: anything that fails from here on is recorded and shown.
   CrashReporter.install();
+  // A plugin that failed to attach is a feature missing, not a reason to hide
+  // it: its throwable is already in the Downloads log, and it is named here too.
+  final attachErrors = await Diagnostics.attachErrors();
+  for (final entry in attachErrors) {
+    StartupLog.line('plugin attach error: ${entry.split('\n').first}');
+  }
   try {
     // Screenshots are blocked before anything private is drawn.
     await ScreenSecurity.enable();

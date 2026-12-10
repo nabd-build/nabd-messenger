@@ -174,3 +174,22 @@ Every choice made without asking the user, and why. Newest last.
     message box. A rewrite the app decided on is a suggestion; sending it without
     the person reading it would put words in their mouth, which is exactly the
     failure the feature exists to prevent.
+42. **Plugin attach is wrapped in catch(Throwable), not catch(Exception).**
+    `GeneratedPluginRegistrant.registerWith` catches Exception, so a plugin that
+    throws an Error takes the whole process down before Dart runs, which is
+    indistinguishable from a silent crash. `MainActivity.configureFlutterEngine`
+    now wraps the super call, records the throwable's class, message and stack,
+    and lets the app start with that plugin missing instead of not starting at
+    all. The trade-off is real and stated: a feature can be quietly absent, which
+    is why the throwable is written to Downloads and repeated into the startup
+    log rather than swallowed. `GeneratedPluginRegistrant.java` is never edited;
+    the tool regenerates it.
+43. **The failure log goes where a file manager can reach it.** The old report
+    went to the app cache, which Android 11+ hides from every file manager, so
+    the one file that explained a crash was the one file the user could not send.
+    Our own MethodChannel writes it into MediaStore Downloads (no permission
+    needed for a file the app owns on Android 10+) and replaces the earlier copy
+    instead of piling up `(1)`, `(2)`. On Android 9 and older, where there is no
+    scoped Downloads entry, it falls back to the app's external files directory.
+    The failure screen also has a "Save the log to Downloads" button that reports
+    where the file landed, or says plainly that it could not write.

@@ -29,6 +29,9 @@ class ScreenSecurity {
       _enabled = false;
     } on MissingPluginException {
       _enabled = false;
+    } on Object {
+      // A channel that is not there at all must not stop the app from starting.
+      _enabled = false;
     }
     return _enabled;
   }
