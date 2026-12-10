@@ -55,3 +55,4 @@ works. **Not done** = not implemented; tracked in an issue.
 | Backup import | Built in the service, not wired to the UI |
 | Push wake-ups | Not done (WebSocket wake works) |
 | iOS build | Unsigned macOS job in CI; never installed on a device |
+| Android APKs published on a tag | Working | `v0.1.0` release: three per-ABI APKs and one universal APK, downloaded anonymously and opened |
