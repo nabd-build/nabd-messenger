@@ -77,3 +77,11 @@ Every choice made without asking the user, and why. Newest last.
     It is a module identifier, not a fetch URL, and rewriting it would touch
     every import in the relay for no functional gain. The relay is built from
     source in the repository.
+
+24. **GitLab pipelines are blocked on an identity check, and the check has not
+    been passed.** The first pipeline (3180877978) failed before it created a
+    job, with "Verify your identity to run this pipeline". That page asks for a
+    phone number and an SMS code, or a credit card. Neither is the maintainer's
+    to give from here, so no pipeline has run on GitLab yet. The configuration
+    is committed and passes `ci/lint`; it runs as soon as the owner completes
+    that step. Until then, CI on GitLab is UNVERIFIED.

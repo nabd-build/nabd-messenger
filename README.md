@@ -8,6 +8,10 @@ encrypted on the device before it leaves.
 > **Status: 0.1.0, early.** Phase 0 and Phase 1 of the plan are built and
 > tested; later phases are partly built. The feature table below is the honest
 > state of each item. Nothing is marked Working unless a test or a run proves it.
+>
+> The tests described here were run on the previous host, before the move to
+> GitLab. The GitLab pipeline has not run yet: it needs the account owner to
+> verify an identity first, and that has not happened. See `docs/DECISIONS.md`.
 
 - Repository: https://gitlab.com/nabd2/nabd-messenger
 - Releases (APKs): https://gitlab.com/nabd2/nabd-messenger/-/releases
