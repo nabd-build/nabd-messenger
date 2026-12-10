@@ -20,6 +20,7 @@ import 'package:nabd/core/crypto/bytes.dart';
 import 'package:nabd/core/crypto/double_ratchet.dart';
 import 'package:nabd/core/crypto/keys.dart';
 import 'package:nabd/core/crypto/x3dh.dart';
+import 'package:nabd/core/l10n/strings.dart';
 import 'package:nabd/core/net/relay_client.dart';
 import 'package:nabd/core/protocol/wire.dart';
 import 'package:nabd/core/state/app_controller.dart';
@@ -39,20 +40,28 @@ void main() {
     // itself, so it has to add the same scope.
     await tester.pumpWidget(const ProviderScope(child: NabdApp()));
 
-    // Onboarding: create identity, name it, confirm the recovery phrase. Each
-    // screen appears only after work that takes real time, so every step waits
-    // for its widget instead of assuming a frame count.
-    await _waitFor(tester, find.byType(FilledButton), reason: 'onboarding never appeared');
-    await _tapPrimary(tester);
+    // Onboarding: create identity, name it, confirm the recovery phrase.
+    // Each screen is found by the words on its button in any of the app's three
+    // languages, because "the next FilledButton" is ambiguous: the button that
+    // got us here is still on screen while the next step is being prepared.
+    await _waitFor(tester, _textAny(<String Function(L10n)>[(l) => l.createIdentity]),
+        reason: 'the welcome screen never appeared');
+    await tester.tap(_textAny(<String Function(L10n)>[(l) => l.createIdentity]).first);
+    await tester.pump(const Duration(milliseconds: 500));
 
     await _waitFor(tester, find.byType(TextField), reason: 'the name step never appeared');
     await tester.enterText(find.byType(TextField).first, 'Tester');
     await tester.pump(const Duration(milliseconds: 300));
-    await _tapPrimary(tester);
+    await _waitFor(tester, _textAny(<String Function(L10n)>[(l) => l.continueLabel]),
+        reason: 'the continue button never appeared');
+    await tester.tap(_textAny(<String Function(L10n)>[(l) => l.continueLabel]).first);
+    await tester.pump(const Duration(milliseconds: 800));
 
-    await _waitFor(tester, find.byType(FilledButton), reason: 'the phrase step never appeared');
+    await _waitFor(tester, _textAny(<String Function(L10n)>[(l) => l.recoveryConfirm]),
+        reason: 'the recovery phrase step never appeared');
     await tester.pump(const Duration(seconds: 1));
-    await _tapPrimary(tester);
+    await tester.tap(_textAny(<String Function(L10n)>[(l) => l.recoveryConfirm]).first);
+    await tester.pump(const Duration(seconds: 1));
 
     final addContact = find.byIcon(Icons.person_add_alt);
     await _waitFor(tester, addContact,
@@ -67,7 +76,8 @@ void main() {
     await tester.enterText(fields.at(0), 'Peer');
     await tester.enterText(fields.at(1), peer.keys.identity);
     await tester.pump(const Duration(milliseconds: 300));
-    await _tapPrimary(tester);
+    await tester.tap(_textAny(<String Function(L10n)>[(l) => l.addAction]).first);
+    await tester.pump(const Duration(seconds: 1));
 
     final chatTile = find.text('Peer');
     await _waitFor(tester, chatTile, reason: 'the new contact never showed up as a chat');
@@ -99,6 +109,21 @@ void main() {
   });
 }
 
+/// Matches a Text widget whose label is the given string in any language the
+/// app ships. The app's default locale is Arabic, so hard-coding English would
+/// silently find nothing.
+Finder _textAny(List<String Function(L10n)> pick) {
+  final values = <String>{};
+  for (final code in <String>['ar', 'en', 'fr']) {
+    for (final f in pick) {
+      values.add(f(L10n(code)));
+    }
+  }
+  return find.byWidgetPredicate(
+    (Widget w) => w is Text && w.data != null && values.contains(w.data),
+  );
+}
+
 /// Pumps until the finder matches something, or fails with [reason].
 Future<void> _waitFor(
   WidgetTester tester,
@@ -112,14 +137,6 @@ Future<void> _waitFor(
     if (finder.evaluate().isNotEmpty) return;
   }
   expect(finder, findsWidgets, reason: reason ?? 'timed out waiting for a widget');
-}
-
-/// Taps the first primary (filled) button on the current screen.
-Future<void> _tapPrimary(WidgetTester tester) async {
-  final buttons = find.byType(FilledButton);
-  expect(buttons, findsWidgets, reason: 'no primary button on this screen');
-  await tester.tap(buttons.first);
-  await tester.pump();
 }
 
 /// A second identity that talks to the same relay, kept in memory.
