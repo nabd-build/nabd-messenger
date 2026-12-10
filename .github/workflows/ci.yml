@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Relay server (Go)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Format check
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - name: Vet
+        run: go vet ./...
+      - name: Test with the race detector
+        run: go test -race -count=1 ./...
+
+  app:
+    name: Flutter app
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.2
+          cache: true
+      - run: flutter pub get
+      - name: Analyze (warnings are errors)
+        run: flutter analyze --fatal-infos
+      - name: Unit and widget tests
+        run: flutter test --coverage
+      - name: Keep the coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: app/coverage/lcov.info
+          if-no-files-found: warn
+
+  integration:
+    name: Client against a real relay
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.2
+          cache: true
+      - name: Build and start the relay
+        run: |
+          cd server
+          go build -o /tmp/nabd-relay ./cmd/nabd-relay
+          NABD_ADDR=127.0.0.1:8089 NABD_DB=/tmp/nabd-test.db NABD_RATE_PER_MINUTE=0 \
+            NABD_AUTH_RATE_PER_MINUTE=0 /tmp/nabd-relay &
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8089/v1/healthz && break
+            sleep 1
+          done
+      - name: Run the end-to-end test
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter test test/integration --dart-define=NABD_TEST_RELAY=http://127.0.0.1:8089

@@ -1,0 +1,40 @@
+# Flutter / Dart
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/.packages
+app/build/
+app/coverage/
+app/*.iml
+app/android/.gradle/
+app/android/local.properties
+app/android/app/debug/
+app/android/app/profile/
+app/android/app/release/
+app/android/key.properties
+app/android/*.jks
+app/android/*.keystore
+app/ios/Pods/
+app/ios/.symlinks/
+app/ios/Flutter/Flutter.framework
+app/ios/Flutter/Flutter.podspec
+app/ios/Flutter/ephemeral/
+**/*.g.dart.lock
+
+# Go
+server/nabd-relay
+server/*.db
+server/*.db-shm
+server/*.db-wal
+server/data/
+server/coverage.out
+
+# OS / editors / secrets
+.DS_Store
+.idea/
+.vscode/
+*.log
+*.pem
+*.key
+.env
+secrets/
