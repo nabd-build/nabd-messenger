@@ -71,8 +71,10 @@ void main() {
 
     final chatTile = find.text('Peer');
     await _waitFor(tester, chatTile, reason: 'the new contact never showed up as a chat');
-    await tester.tap(chatTile.first);
-    await tester.pump(const Duration(milliseconds: 800));
+    // Tap the row, not the label: a tap on a Text does not always reach the
+    // tile's own gesture handler.
+    await tester.tap(find.ancestor(of: chatTile.first, matching: find.byType(ListTile)).first);
+    await tester.pump(const Duration(seconds: 1));
 
     await _waitFor(tester, find.byIcon(Icons.send), reason: 'the chat composer never appeared');
     await tester.enterText(find.byType(TextField).last, 'salam from the emulator');
