@@ -97,3 +97,8 @@ Every choice made without asking the user, and why. Newest last.
 27. **Plain HTTP is allowed on iOS only for local networking.** A public relay
     must be HTTPS. Widening that would weaken every user's transport to suit one
     self-hoster.
+28. **Two spare build hosts are prepared but not created.** `codemagic.yaml`
+    (500 free macOS minutes a month, no card, GitLab login) for the unsigned iOS
+    build, and `bitbucket-pipelines.yml` (50 free Linux minutes a month, no card)
+    for an Android APK if GitLab stays blocked. Neither account exists: creating
+    an account on a new host is the owner's call, so the files wait for it.

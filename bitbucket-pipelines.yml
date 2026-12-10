@@ -1,0 +1,28 @@
+# Bitbucket Pipelines, for one reason: it is the only host left that runs an
+# Android build for free without a card or an identity check (50 build minutes a
+# month on the free plan, Linux only). GitLab's own pipeline is the main one;
+# this exists so an APK can still be produced if GitLab stays blocked.
+#
+# The minute budget is tight, so this builds and does not run the test suite.
+# The tests belong on GitLab, or on a machine you control.
+
+image: ghcr.io/cirruslabs/flutter:stable
+
+pipelines:
+  default:
+    - step:
+        name: Android APKs
+        script:
+          - cd app
+          - flutter pub get
+          # No store keystore here, so the build is debug-signed with a
+          # throwaway key, exactly like the GitLab job.
+          - keytool -genkeypair -v -keystore "$BITBUCKET_CLONE_DIR/nabd-debug.jks" -storepass android -keypass android -alias nabd -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Nabd Debug,O=Nabd,C=MA"
+          - export NABD_KEYSTORE_PATH="$BITBUCKET_CLONE_DIR/nabd-debug.jks" NABD_KEYSTORE_PASSWORD=android NABD_KEY_ALIAS=nabd NABD_KEY_PASSWORD=android
+          - flutter build apk --release --split-per-abi
+          - flutter build apk --release
+          - cp build/app/outputs/flutter-apk/app-*-release.apk "$BITBUCKET_CLONE_DIR/" || true
+          - cp build/app/outputs/flutter-apk/app-release.apk "$BITBUCKET_CLONE_DIR/nabd-universal.apk" || true
+          - ls -l "$BITBUCKET_CLONE_DIR"/*.apk
+        artifacts:
+          - "*.apk"
