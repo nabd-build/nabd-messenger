@@ -157,6 +157,16 @@ class L10n {
       'capsuleHereNote': 'Opens within 200 m of this spot. If the app cannot get your location, it stays locked.',
       'capsuleNoLocation': 'Location is off or not allowed, so this capsule cannot be placed here',
       'here': 'Here',
+      'toneGuard': 'Tone Guard',
+      'toneGuardBody': 'Checks a message on this phone before it is sent and offers to wait or reword when it reads angry. A short rule list, not an AI, and nothing leaves the phone.',
+      'toneGuardFlagged': 'This reads angry. Wait 30 seconds, soften the wording, or send it as it is.',
+      'toneSendAnyway': 'Send anyway',
+      'toneWait': 'Wait 30 s',
+      'toneSoften': 'Soften my wording',
+      'toneWaiting': 'Sending in 30 s',
+      'toneSent': 'Sent',
+      'toneSoftened': 'Reworded. Read it, change it, then send.',
+      'toneCancelled': 'Not sent',
       'checkinStart': 'Start a check-in',
       'checkinBody': 'If you do not confirm before the deadline, Nabd sends this note to the people you pick.',
       'checkinNote': 'Note',
@@ -313,6 +323,16 @@ class L10n {
       'capsuleHereNote': 'كتتحل فحدود 200 متر من هاد البلاصة. إلا ما قدرش التطبيق يعرف فين نتا، كتبقى مقفولة.',
       'capsuleNoLocation': 'الموقع مطفي ولا مامسمحش بيه، يعني ما نقدرش نحط الكبسولة هنا',
       'here': 'هنا',
+      'toneGuard': 'حارس النبرة',
+      'toneGuardBody': 'كيشوف الرسالة فهاد التيليفون قبل ما تتصيفط، وكيقترح عليك تنتظر ولا تبدل الكلام إلا بانو فيه غضب. قائمة قواعد قصيرة، ماشي ذكاء اصطناعي، وحتى شي حاجة ما كتخرج من التيليفون.',
+      'toneGuardFlagged': 'هاد الكلام فيه غضب. نتظر 30 ثانية، نبدل الكلام، ولا نصيفطو كيف ما هو؟',
+      'toneSendAnyway': 'صيفطو كيف ما هو',
+      'toneWait': 'تسنى 30 ثانية',
+      'toneSoften': 'بدل الكلام',
+      'toneWaiting': 'غادي يتصيفط من بعد 30 ثانية',
+      'toneSent': 'تصيفط',
+      'toneSoftened': 'بدلت الكلام. قراه، عدلو، ومن بعد صيفطو.',
+      'toneCancelled': 'ما تصيفطش',
       'checkinStart': 'بدا تأكيد السلامة',
       'checkinBody': 'إلا ما أكدتيش قبل الوقت، نبض كيصيفط هاد الملاحظة للناس اللي كتختاري.',
       'checkinNote': 'ملاحظة',
@@ -469,6 +489,16 @@ class L10n {
       'capsuleHereNote': "S'ouvre dans un rayon de 200 m autour de ce point. Si l'app n'obtient pas votre position, elle reste verrouillée.",
       'capsuleNoLocation': 'La localisation est désactivée ou refusée : impossible de placer la capsule ici',
       'here': 'Ici',
+      'toneGuard': 'Garde-ton',
+      'toneGuardBody': "Vérifie un message sur ce téléphone avant l'envoi et propose d'attendre ou de reformuler quand il sonne agacé. Une courte liste de règles, pas une IA, et rien ne quitte le téléphone.",
+      'toneGuardFlagged': "Ce message sonne agacé. Attendre 30 secondes, adoucir les mots, ou l'envoyer tel quel ?",
+      'toneSendAnyway': 'Envoyer quand même',
+      'toneWait': 'Attendre 30 s',
+      'toneSoften': 'Adoucir mes mots',
+      'toneWaiting': 'Envoi dans 30 s',
+      'toneSent': 'Envoyé',
+      'toneSoftened': 'Reformulé. Relisez, modifiez, puis envoyez.',
+      'toneCancelled': 'Pas envoyé',
       'checkinStart': 'Lancer un check-in de sécurité',
       'checkinBody': "Si vous ne confirmez pas avant l'heure, Nabd envoie cette note aux personnes choisies.",
       'checkinNote': 'Note',
@@ -628,6 +658,16 @@ class L10n {
   String get capsuleHereNote => t('capsuleHereNote');
   String get capsuleNoLocation => t('capsuleNoLocation');
   String get here => t('here');
+  String get toneGuard => t('toneGuard');
+  String get toneGuardBody => t('toneGuardBody');
+  String get toneGuardFlagged => t('toneGuardFlagged');
+  String get toneSendAnyway => t('toneSendAnyway');
+  String get toneWait => t('toneWait');
+  String get toneSoften => t('toneSoften');
+  String get toneWaiting => t('toneWaiting');
+  String get toneSent => t('toneSent');
+  String get toneSoftened => t('toneSoftened');
+  String get toneCancelled => t('toneCancelled');
   String get checkinStart => t('checkinStart');
   String get checkinBody => t('checkinBody');
   String get checkinNote => t('checkinNote');

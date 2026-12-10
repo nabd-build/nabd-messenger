@@ -341,6 +341,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
             ListTile(
+              leading: const Icon(Icons.record_voice_over_outlined),
+              title: Text(l10n.toneGuard),
+              subtitle: Text(l10n.toneGuardBody),
+              trailing: Switch(
+                value: state.toneGuard,
+                onChanged: (value) => ref.read(appControllerProvider.notifier).setToneGuard(value),
+              ),
+            ),
+            ListTile(
               leading: const Icon(Icons.visibility_off_outlined),
               title: Text(l10n.duressPin),
               subtitle: Text(l10n.duressPinBody),

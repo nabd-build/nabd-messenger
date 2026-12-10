@@ -157,3 +157,20 @@ Every choice made without asking the user, and why. Newest last.
     place", wide enough that GPS noise on a phone does not keep a capsule shut.
     `Place.fromCapsule` keeps reading a stored radius, so a future slider needs no
     migration.
+39. **Tone Guard is a rule list, and the app says so.** A real on-device
+    classifier means a model download, a licence question and a size cost for a
+    feature that only has to catch the message someone writes in the first angry
+    minute. A short insult list in the three languages the app speaks, a shouting
+    check, piled punctuation and the "you always / you never" shape does that,
+    and it can be read and argued with in one file. The settings row says "a
+    short rule list, not an AI" so nobody is told it understands them.
+40. **The 30-second hold lives in the outbox, not in a timer.** A `Timer` in the
+    chat screen would die with the screen and silently drop the message; the
+    outbox already has `next_attempt_at` and a flush loop that skips rows that are
+    not due, so a held message is a normal row with a future time. Cancel deletes
+    that row and the message, so a called-back send leaves nothing behind on
+    either device, which a test proves through the relay.
+41. **Soften never sends.** It returns a string and the composer puts it in the
+    message box. A rewrite the app decided on is a suggestion; sending it without
+    the person reading it would put words in their mouth, which is exactly the
+    failure the feature exists to prevent.

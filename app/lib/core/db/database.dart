@@ -551,6 +551,15 @@ class NabdDatabase {
 
   Future<void> deleteOutbox(int id) => db.delete('outbox', where: 'id = ?', whereArgs: <Object?>[id]);
 
+  /// Drops a message that has not left the phone yet: its outbox rows and the
+  /// row itself, so a send the user called back leaves nothing behind.
+  Future<int> deleteQueuedMessage(String messageId) async {
+    final removed = await db.delete('outbox', where: 'message_id = ?', whereArgs: <Object?>[messageId]);
+    await db.delete('messages', where: 'id = ?', whereArgs: <Object?>[messageId]);
+    await db.delete('messages_fts', where: 'message_id = ?', whereArgs: <Object?>[messageId]);
+    return removed;
+  }
+
   Future<void> retryOutbox(int id, int attempts, DateTime nextAttemptAt) => db.update(
         'outbox',
         <String, Object?>{'attempts': attempts, 'next_attempt_at': nextAttemptAt.millisecondsSinceEpoch},

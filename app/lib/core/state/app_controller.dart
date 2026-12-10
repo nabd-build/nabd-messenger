@@ -56,6 +56,7 @@ class AppState {
     this.locale = const Locale('ar'),
     this.themeMode = ThemeMode.system,
     this.lockEnabled = false,
+    this.toneGuard = false,
     this.space = UnlockSpace.real,
   });
 
@@ -71,6 +72,10 @@ class AppState {
   final Locale locale;
   final ThemeMode themeMode;
   final bool lockEnabled;
+
+  /// Tone Guard: check a message on this phone before it is sent. Off until the
+  /// user turns it on, because it is an opinion about their words.
+  final bool toneGuard;
 
   /// Which space the last unlock opened. [UnlockSpace.decoy] means the user
   /// typed the duress PIN and must only ever see the decoy persona.
@@ -92,6 +97,7 @@ class AppState {
     Locale? locale,
     ThemeMode? themeMode,
     bool? lockEnabled,
+    bool? toneGuard,
     UnlockSpace? space,
     bool clearError = false,
   }) =>
@@ -108,6 +114,7 @@ class AppState {
         locale: locale ?? this.locale,
         themeMode: themeMode ?? this.themeMode,
         lockEnabled: lockEnabled ?? this.lockEnabled,
+        toneGuard: toneGuard ?? this.toneGuard,
         space: space ?? this.space,
       );
 }
@@ -134,6 +141,7 @@ class AppController extends Notifier<AppState> {
   static const String _themeKey = 'nabd.theme';
   static const String _relayKey = 'nabd.relay_url';
   static const String _lockKey = 'nabd.lock_enabled';
+  static const String _toneGuardKey = 'nabd.tone_guard';
 
   StreamSubscription<MessengerEvent>? _events;
   Timer? _pollTimer;
@@ -165,6 +173,7 @@ class AppController extends Notifier<AppState> {
         return;
       }
       final lockEnabled = (await _secure.read(key: _lockKey)) == 'true';
+      final toneGuard = (await _secure.read(key: _toneGuardKey)) == 'true';
       final services = await _buildServices(b64uDecode(seedB64), locale, themeMode);
       state = state.copyWith(
         status: lockEnabled ? AppStatus.locked : AppStatus.ready,
@@ -172,6 +181,7 @@ class AppController extends Notifier<AppState> {
         locale: locale,
         themeMode: themeMode,
         lockEnabled: lockEnabled,
+        toneGuard: toneGuard,
       );
       if (!lockEnabled) {
         await _afterUnlock();
@@ -291,6 +301,12 @@ class AppController extends Notifier<AppState> {
     await _secure.write(key: _pinKey, value: _hashPin(pin, salt));
     await _secure.write(key: _lockKey, value: 'true');
     state = state.copyWith(lockEnabled: true);
+  }
+
+  /// Turns Tone Guard on or off. Off by default: it is the user's words.
+  Future<void> setToneGuard(bool enabled) async {
+    await _secure.write(key: _toneGuardKey, value: enabled ? 'true' : 'false');
+    state = state.copyWith(toneGuard: enabled);
   }
 
   /// Turns the app lock off.

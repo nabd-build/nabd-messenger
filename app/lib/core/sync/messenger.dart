@@ -109,6 +109,7 @@ class MessengerService {
     required String body,
     String? replyTo,
     Urgency urgency = Urgency.normal,
+    DateTime? notBefore,
   }) async {
     final peer = chat.peerIdentity;
     if (peer == null) {
@@ -140,8 +141,19 @@ class MessengerService {
       urgency: urgency.name,
       disappearSeconds: chat.disappearingSeconds > 0 ? chat.disappearingSeconds : null,
     );
-    await _queue(chat: chat, peer: peer, messageId: id, payload: payload);
+    await _queue(chat: chat, peer: peer, messageId: id, payload: payload, notBefore: notBefore);
     return message;
+  }
+
+  /// Drops a message that is still waiting in the outbox, before it leaves the
+  /// phone. Returns false when it is too late: the message has already gone.
+  Future<bool> cancelPendingSend(String messageId) async {
+    final existing = await db.message(messageId);
+    if (existing == null) return false;
+    if (existing.status != MessageStatus.pending) return false;
+    await db.deleteQueuedMessage(messageId);
+    _events.add(MessageEvent(existing.chatId, existing));
+    return true;
   }
 
   /// Encrypts, uploads and sends an attachment.
@@ -523,6 +535,7 @@ class MessengerService {
     required String messageId,
     required Map<String, dynamic> payload,
     bool retry = true,
+    DateTime? notBefore,
   }) async {
     Uint8List sealed;
     try {
@@ -539,6 +552,7 @@ class MessengerService {
           messageId: messageId,
           peerIdentity: peer,
           payload: <String, dynamic>{'wire': '', 'payload': payload},
+          nextAttemptAt: notBefore,
         );
       }
       _events.add(MessengerError(e.message));
@@ -549,6 +563,7 @@ class MessengerService {
       messageId: messageId,
       peerIdentity: peer,
       payload: <String, dynamic>{'wire': b64u(sealed)},
+      nextAttemptAt: notBefore,
     );
     await flushOutbox();
   }

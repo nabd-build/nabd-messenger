@@ -44,7 +44,10 @@ Where to continue, in order. Every item names the files it touches.
     `lib/features/safety/checkin_screen.dart`, released by the poll timer. Left:
     a home-screen widget or notification that reminds the user before the
     deadline.
-13. **Tone Guard**: on-device classifier; the send delay is the easy half.
+13. **Tone Guard**: done as a rule set (`lib/core/safety/tone_guard.dart`, opt-in
+    in Settings) with the real 30-second hold and a cancellable outbox entry.
+    Left: an on-device model, which would catch sarcasm and indirect cruelty that
+    a word list cannot.
 14. **Smart voice notes**: `record` plus an on-device speech model, downloaded on demand.
 15. **Duress PIN + decoy space**: a second database keyed by a second PIN.
 16. **Memory Lane**: UI on `onThisDay`, then embeddings for semantic search.

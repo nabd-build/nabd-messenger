@@ -12,9 +12,14 @@ import '../../core/media/voice_note.dart';
 import '../../core/platform/location.dart';
 import '../../core/safety/capsule_lock.dart';
 import '../../core/safety/place.dart';
+import '../../core/safety/tone_guard.dart';
 import '../../core/models/models.dart';
 import '../../core/state/app_controller.dart';
+import '../../core/state/services.dart';
 import '../../core/sync/messenger.dart';
+
+/// What the person chose when Tone Guard offered to hold the message.
+enum _ToneChoice { anyway, wait, soften }
 
 /// A single chat.
 class ChatScreen extends ConsumerStatefulWidget {
@@ -172,9 +177,31 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Future<void> _send() async {
     final text = _input.text.trim();
     if (text.isEmpty) return;
-    final services = ref.read(appControllerProvider).services;
+    final state = ref.read(appControllerProvider);
+    final services = state.services;
     final chat = _chat;
     if (services == null || chat == null) return;
+    final l10n = L10n(state.locale.languageCode);
+
+    // Tone Guard: opt-in, on this phone, before anything is queued.
+    DateTime? notBefore;
+    if (state.toneGuard && checkTone(text).flagged) {
+      final choice = await _toneChoice(l10n, canWait: !chat.isGroup);
+      if (choice == null) return;
+      if (choice == _ToneChoice.soften) {
+        final softened = soften(text);
+        _input.text = softened;
+        _input.selection = TextSelection.collapsed(offset: softened.length);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.toneSoftened)));
+        }
+        return;
+      }
+      if (choice == _ToneChoice.wait) {
+        notBefore = DateTime.now().add(const Duration(seconds: 30));
+      }
+    }
+
     _input.clear();
     final replyTo = _replyTo;
     setState(() => _replyTo = null);
@@ -182,7 +209,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       if (chat.isGroup) {
         await services.messenger.sendGroupText(chat: chat, body: text);
       } else {
-        await services.messenger.sendText(chat: chat, body: text, replyTo: replyTo, urgency: _urgency);
+        final message = await services.messenger.sendText(
+          chat: chat,
+          body: text,
+          replyTo: replyTo,
+          urgency: _urgency,
+          notBefore: notBefore,
+        );
+        if (notBefore != null && mounted) _showWaiting(l10n, services, message.id);
       }
     } on Object catch (e) {
       if (mounted) {
@@ -191,6 +225,42 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
     await _load();
   }
+
+  /// The 30-second hold: the message is in the outbox but not sent, and this
+  /// bar is the only thing keeping it alive. Cancel drops it entirely.
+  void _showWaiting(L10n l10n, Services services, String messageId) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(l10n.toneWaiting),
+        duration: const Duration(seconds: 30),
+        action: SnackBarAction(
+          label: l10n.cancel,
+          onPressed: () async {
+            final dropped = await services.messenger.cancelPendingSend(messageId);
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(dropped ? l10n.toneCancelled : l10n.toneSent)),
+            );
+            await _load();
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<_ToneChoice?> _toneChoice(L10n l10n, {required bool canWait}) => showDialog<_ToneChoice>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(l10n.toneGuard),
+          content: Text(l10n.toneGuardFlagged),
+          actions: <Widget>[
+            TextButton(onPressed: () => Navigator.of(context).pop(_ToneChoice.soften), child: Text(l10n.toneSoften)),
+            if (canWait)
+              TextButton(onPressed: () => Navigator.of(context).pop(_ToneChoice.wait), child: Text(l10n.toneWait)),
+            FilledButton(onPressed: () => Navigator.of(context).pop(_ToneChoice.anyway), child: Text(l10n.toneSendAnyway)),
+          ],
+        ),
+      );
 
   /// Picks one file and sends it as an attachment. Nothing leaves the device
   /// unsealed: the messenger encrypts the bytes and uploads the sealed blob.
