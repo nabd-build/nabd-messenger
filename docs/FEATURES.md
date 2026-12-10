@@ -53,7 +53,7 @@ works. **Not done** = not implemented; tracked in an issue.
 | Light / dark / system theme | Working |
 | Screen reader labels and 2x text scaling | Partial (text scaling enforced; labels not audited) |
 | Encrypted backup export | Working |
-| Backup import | Built in the service, not wired to the UI |
+| Backup import | Working below the UI | Settings picks a `.nabd` file and asks for the passphrase. `test/sync/backup_test.dart` proves the file holds no plaintext, restores into the same identity, and is refused for another identity or a wrong passphrase. The screen has not run on a device. |
 | Push wake-ups | Not done (WebSocket wake works) |
 | iOS build | Unsigned macOS job in CI; never installed on a device |
 | Android APKs published on a tag | Working | `v0.1.0` release: three per-ABI APKs and one universal APK, downloaded anonymously and opened |

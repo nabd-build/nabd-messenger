@@ -134,3 +134,8 @@ Every choice made without asking the user, and why. Newest last.
     chat, so a member saw the group's messages in a private chat with whoever
     wrote first. The group envelope now carries the title (`t`) and the receiver
     records a `groups` row when it does not already have one.
+35. **A backup is refused for a different identity.** The file carries the seed
+    it was made with; importing it into a device with another identity would
+    restore history whose keys no longer match, so `import` compares the seed in
+    constant time and throws instead of half-restoring. Settings now has an
+    import row next to export.

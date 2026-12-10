@@ -1,4 +1,5 @@
 // Settings: relay, language, theme, personas, security, backup, about.
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -74,6 +75,43 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await ref.read(appControllerProvider.notifier).enableLock(pin);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.done)));
+  }
+
+  Future<void> _importBackup(L10n l10n) async {
+    final services = ref.read(appControllerProvider).services;
+    if (services == null) return;
+    final picked = await FilePicker.pickFiles();
+    if (picked.isEmpty) return;
+    final path = picked.first.path;
+    if (path == null || !mounted) return;
+    final controller = TextEditingController();
+    final passphrase = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.backupImport),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'passphrase'),
+        ),
+        actions: <Widget>[
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(l10n.cancel)),
+          FilledButton(onPressed: () => Navigator.of(context).pop(controller.text), child: Text(l10n.ok)),
+        ],
+      ),
+    );
+    if (passphrase == null || passphrase.isEmpty) return;
+    try {
+      await BackupService(db: services.db, masterSeed: services.masterSeed)
+          .import(path: path, passphrase: passphrase);
+      await ref.read(appControllerProvider.notifier).refresh();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.done)));
+    } on Object catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
   }
 
   Future<void> _exportBackup(L10n l10n) async {
@@ -243,6 +281,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               title: Text(l10n.backupExport),
               subtitle: Text(l10n.backupBody),
               onTap: () => _exportBackup(l10n),
+            ),
+            ListTile(
+              leading: const Icon(Icons.settings_backup_restore),
+              title: Text(l10n.backupImport),
+              subtitle: Text(l10n.backupBody),
+              onTap: () => _importBackup(l10n),
             ),
           ]),
           _Section(title: l10n.about, children: <Widget>[

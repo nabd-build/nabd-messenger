@@ -69,6 +69,19 @@ class BackupService {
     final key = _deriveKey(passphrase, salt);
     final plain = await aeadOpen(key: key, nonce: nonce, sealed: body);
     final payload = jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
+
+    // A backup carries the identity seed it was made with. Importing it into a
+    // device that has a different identity would restore history whose keys no
+    // longer match, so refuse instead of half-restoring: restore that identity
+    // from its twelve words first, then import.
+    final seedB64 = payload['master_seed'];
+    if (seedB64 is String) {
+      final seed = b64uDecode(seedB64);
+      if (!constantTimeEquals(seed, masterSeed)) {
+        throw StateError('this backup belongs to a different identity');
+      }
+    }
+
     final tables = payload['tables'];
     if (tables is! Map<String, dynamic>) {
       throw const FormatException('backup has no tables');
