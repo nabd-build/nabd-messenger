@@ -1,6 +1,8 @@
 // One conversation. Everything the user does with messages happens here.
 import 'dart:async';
 
+import 'dart:typed_data';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -202,6 +204,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         message: message,
                         l10n: l10n,
                         onLongPress: () => _showActions(message, chat, l10n),
+                        loadMedia: services == null
+                            ? null
+                            : () => services.messenger.openAttachment(message.media!),
                         onOpenMedia: services == null
                             ? null
                             : () async {
@@ -426,18 +431,58 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 }
 
+/// A received photo, decrypted on demand and kept for as long as the bubble is
+/// on screen. Nothing is cached to disk.
+class _Thumb extends StatefulWidget {
+  const _Thumb({required this.load});
+
+  final Future<Uint8List> Function() load;
+
+  @override
+  State<_Thumb> createState() => _ThumbState();
+}
+
+class _ThumbState extends State<_Thumb> {
+  late final Future<Uint8List> _bytes = widget.load();
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Uint8List>(
+      future: _bytes,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Icon(Icons.broken_image_outlined, size: 32);
+        }
+        if (!snapshot.hasData) {
+          return const SizedBox(
+            width: 120,
+            height: 90,
+            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          );
+        }
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Image.memory(snapshot.data!, width: 200, fit: BoxFit.cover),
+        );
+      },
+    );
+  }
+}
+
 class _Bubble extends StatelessWidget {
   const _Bubble({
     required this.message,
     required this.l10n,
     required this.onLongPress,
     this.onOpenMedia,
+    this.loadMedia,
   });
 
   final Message message;
   final L10n l10n;
   final VoidCallback onLongPress;
   final Future<void> Function()? onOpenMedia;
+  final Future<Uint8List> Function()? loadMedia;
 
   @override
   Widget build(BuildContext context) {
@@ -461,6 +506,11 @@ class _Bubble extends StatelessWidget {
               if (message.deleted)
                 Text(l10n.deletedMessage, style: TextStyle(color: textColor, fontStyle: FontStyle.italic))
               else ...<Widget>[
+                if (message.kind == MessageKind.image && message.media != null && loadMedia != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: _Thumb(load: loadMedia!),
+                  ),
                 if (message.kind != MessageKind.text && message.media != null)
                   Row(
                     mainAxisSize: MainAxisSize.min,
