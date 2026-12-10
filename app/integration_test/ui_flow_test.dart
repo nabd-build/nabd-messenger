@@ -38,37 +38,47 @@ void main() {
     // The app's main() wraps this in a ProviderScope; the test builds the tree
     // itself, so it has to add the same scope.
     await tester.pumpWidget(const ProviderScope(child: NabdApp()));
-    await tester.pumpAndSettle(const Duration(seconds: 1));
 
-    // Onboarding: create identity, name it, confirm the recovery phrase.
+    // Onboarding: create identity, name it, confirm the recovery phrase. Each
+    // screen appears only after work that takes real time, so every step waits
+    // for its widget instead of assuming a frame count.
+    await _waitFor(tester, find.byType(FilledButton), reason: 'onboarding never appeared');
     await _tapPrimary(tester);
-    await tester.pumpAndSettle(const Duration(seconds: 1));
+
+    await _waitFor(tester, find.byType(TextField), reason: 'the name step never appeared');
     await tester.enterText(find.byType(TextField).first, 'Tester');
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
     await _tapPrimary(tester);
-    await tester.pumpAndSettle(const Duration(seconds: 2));
+
+    await _waitFor(tester, find.byType(FilledButton), reason: 'the phrase step never appeared');
+    await tester.pump(const Duration(seconds: 1));
     await _tapPrimary(tester);
-    await tester.pumpAndSettle(const Duration(seconds: 5));
 
     final addContact = find.byIcon(Icons.person_add_alt);
-    expect(addContact, findsOneWidget, reason: 'expected the chat list');
+    await _waitFor(tester, addContact,
+        timeout: const Duration(seconds: 90),
+        reason: 'the chat list never appeared after creating the identity');
     await tester.tap(addContact);
-    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 500));
 
+    await _waitFor(tester, find.byType(TextField), reason: 'the add-contact form never appeared');
     final fields = find.byType(TextField);
     expect(fields, findsNWidgets(2));
     await tester.enterText(fields.at(0), 'Peer');
     await tester.enterText(fields.at(1), peer.keys.identity);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
     await _tapPrimary(tester);
-    await tester.pumpAndSettle(const Duration(seconds: 2));
 
-    await tester.tap(find.text('Peer').first);
-    await tester.pumpAndSettle(const Duration(seconds: 2));
+    final chatTile = find.text('Peer');
+    await _waitFor(tester, chatTile, reason: 'the new contact never showed up as a chat');
+    await tester.tap(chatTile.first);
+    await tester.pump(const Duration(milliseconds: 800));
+
+    await _waitFor(tester, find.byIcon(Icons.send), reason: 'the chat composer never appeared');
     await tester.enterText(find.byType(TextField).last, 'salam from the emulator');
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.byIcon(Icons.send));
-    await tester.pumpAndSettle(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 2));
 
     final received = await peer.waitForMessage(const Duration(seconds: 45));
     expect(received, 'salam from the emulator');
@@ -85,6 +95,21 @@ void main() {
     expect(seen, isTrue, reason: 'the reply never appeared in the chat');
     peer.close();
   });
+}
+
+/// Pumps until the finder matches something, or fails with [reason].
+Future<void> _waitFor(
+  WidgetTester tester,
+  Finder finder, {
+  Duration timeout = const Duration(seconds: 60),
+  String? reason,
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (DateTime.now().isBefore(deadline)) {
+    await tester.pump(const Duration(milliseconds: 300));
+    if (finder.evaluate().isNotEmpty) return;
+  }
+  expect(finder, findsWidgets, reason: reason ?? 'timed out waiting for a widget');
 }
 
 /// Taps the first primary (filled) button on the current screen.
