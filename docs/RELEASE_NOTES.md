@@ -1,3 +1,15 @@
+# Nabd 0.2.1 (relay baked in)
+
+`nabd-0.2.1-arm64.apk` is the same app as 0.2.0 with one change: the default
+relay address is compiled in, so a fresh install can send without anyone typing
+an address first. That address is a temporary Cloudflare quick tunnel from a
+development machine (`docs/TEST_RELAY.md`). When it dies, set your own relay in
+Settings, Relay server.
+
+Size 39,335,364 bytes, md5 `baaf30b8ac633f9ac0a57d95a60c6755`, arm64-v8a only,
+release build signed with a throwaway debug key, minSdk 24, targetSdk 36. Launch
+on a real device is still not proven: no device or emulator was available.
+
 # Nabd 0.1.0
 
 The first build of Nabd: a private messenger with no phone number and no email.

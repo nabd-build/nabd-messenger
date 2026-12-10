@@ -47,10 +47,11 @@ A freshly installed app needs a relay address before it can send anything.
 There are two honest options:
 
 - **The temporary test relay.** `docs/TEST_RELAY.md` holds the address of a relay
-  running on a free GitHub runner behind a free Cloudflare tunnel, started with
-  the "Test relay" workflow. No account, no card, no cost. It is public, it stops
-  when the job ends (about five hours), and its address changes on every restart.
-  Paste the address in Settings, Relay server.
+  running behind a free Cloudflare quick tunnel. No account, no card, no cost. It
+  is public, it stops when that tunnel process stops, and its address changes on
+  every restart. The `v0.2.0` APK has the address baked in, so a fresh install
+  can send straight away; paste a different one in Settings, Relay server when it
+  dies.
 - **Your own relay.** One Go binary or one container, on a laptop, a Raspberry Pi
   or any free tier you already have. See `docs/SELF_HOSTING.md`.
 
@@ -86,7 +87,7 @@ Point the app at your relay in Settings, Relay server.
 ```
 app/      Flutter client (Dart): crypto, encrypted database, relay client, UI
 server/   Go relay: one binary, SQLite, REST + WebSocket
-docs/     PROTOCOL, THREAT_MODEL, DECISIONS, FEATURES, SELF_HOSTING, BUILD, NEXT_STEPS
+docs/     PROTOCOL, THREAT_MODEL, DECISIONS, FEATURES, RELAY, SELF_HOSTING, BUILD, NEXT_STEPS
 ```
 
 - `docs/PROTOCOL.md` is the wire contract. Any server that speaks it works.

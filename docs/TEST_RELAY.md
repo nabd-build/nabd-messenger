@@ -1,29 +1,25 @@
 # Test relay
 
-**Status: no test relay is running right now.**
+**Status: one test relay is live as of 2026-12-10 15:41 UTC, and it is temporary.**
 
-The 0.1.0 test relay was hosted on a GitHub Actions runner behind a free
-Cloudflare quick tunnel. That host is gone (the project moved to GitLab), so
-the address that shipped with the 0.1.0 notes
-(`https://suppose-craft-wealth-floppy.trycloudflare.com`) no longer answers.
-The app's default relay is still a placeholder for the same reason: a public
-relay that stays up needs a host that stays up.
+Address: `https://request-isbn-donate-pickup.trycloudflare.com`
 
-Run your own relay instead ([docs/SELF_HOSTING.md](SELF_HOSTING.md)) and point
-the app at it in Settings, Relay server. It is one Go binary and needs no
-account:
+It is a Go relay running on a development machine behind a free Cloudflare
+quick tunnel. Check it yourself:
 
 ```bash
-cd server && go build -o nabd-relay ./cmd/nabd-relay && ./nabd-relay
+curl https://request-isbn-donate-pickup.trycloudflare.com/v1/healthz
 ```
 
-If you want a temporary public address for a relay you run yourself, a free
-Cloudflare quick tunnel works and needs no account:
+Expect it to disappear. The address belongs to one cloudflared process: when
+that process stops, the address is dead for good and a new run gets a different
+one. Every device has to be repointed in Settings, Relay server, when that
+happens. It is public, so treat the address as something anyone could reach; the
+relay still cannot read message bodies.
 
-```bash
-cloudflared tunnel --url http://127.0.0.1:8080
-```
+The `v0.2.0` APK has this address baked in as its default, so a fresh install
+can send without anyone typing an address first. That is a convenience for the
+demo, not a service.
 
-That address changes every time it restarts, it is not private to you, and
-anyone with the link can reach it. For anything you care about, keep the relay
-on a machine you control.
+Run your own relay instead ([docs/RELAY.md](RELAY.md), [docs/SELF_HOSTING.md](SELF_HOSTING.md));
+it is one Go binary or one container and needs no account.
