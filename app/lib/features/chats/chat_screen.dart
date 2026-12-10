@@ -193,6 +193,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ],
         ),
         actions: <Widget>[
+          if (chat != null && chat.peerIdentity != null)
+            IconButton(
+              tooltip: l10n.emergencyContact,
+              icon: const Icon(Icons.person_outline),
+              onPressed: () => _openContactCard(chat, l10n),
+            ),
           IconButton(
             tooltip: l10n.disappearing,
             icon: const Icon(Icons.timer_outlined),
@@ -365,6 +371,55 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     }
     await _load();
+  }
+
+  /// The contact card for a 1:1 chat: emergency contact, block, and the
+  /// safety number. Emergency contacts are the only people whose `important`
+  /// messages break through quiet hours.
+  Future<void> _openContactCard(Chat chat, L10n l10n) async {
+    final services = ref.read(appControllerProvider).services;
+    final peer = chat.peerIdentity;
+    if (services == null || peer == null) return;
+    final contact = await services.db.contact(peer, services.persona.index);
+    if (contact == null || !mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheet) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              ListTile(
+                leading: const Icon(Icons.person_outline),
+                title: Text(contact.name.isEmpty ? peer : contact.name),
+                subtitle: Text(l10n.safetyNumber),
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.emergency_outlined),
+                title: Text(l10n.emergencyContact),
+                subtitle: Text(l10n.emergencyContactBody),
+                value: contact.emergency,
+                onChanged: (value) async {
+                  await services.db.setContactFlag(peer, services.persona.index, 'emergency', value);
+                  setSheet(() {});
+                  await ref.read(appControllerProvider.notifier).refresh();
+                },
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.block),
+                title: Text(l10n.block),
+                value: contact.blocked,
+                onChanged: (value) async {
+                  await services.db.setContactFlag(peer, services.persona.index, 'blocked', value);
+                  setSheet(() {});
+                  await ref.read(appControllerProvider.notifier).refresh();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _pickDisappearing(Chat chat, L10n l10n) async {

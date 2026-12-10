@@ -142,6 +142,8 @@ class L10n {
       'done': 'Done',
       'copy': 'Copy',
       'copied': 'Copied',
+      'emergencyContact': 'Emergency contact',
+      'emergencyContactBody': 'Their important messages still get through during quiet hours.',
       'newMessage': 'New message',
       'quietHours': 'Quiet hours',
       'quietHoursBody': 'Outside these hours only urgent messages and your emergency contacts get through.',
@@ -289,6 +291,8 @@ class L10n {
       'done': 'تم',
       'copy': 'نسخ',
       'copied': 'تنسخ',
+      'emergencyContact': 'شخص الطوارئ',
+      'emergencyContactBody': 'الرسائل المهمة ديالو كتدوز حتى فساعات الهدوء.',
       'newMessage': 'رسالة جديدة',
       'quietHours': 'ساعات الهدوء',
       'quietHoursBody': 'برا من هاد الساعات، غير الرسائل المستعجلة وناس الطوارئ اللي كيدوزو.',
@@ -436,6 +440,8 @@ class L10n {
       'done': 'Termine',
       'copy': 'Copier',
       'copied': 'Copie',
+      'emergencyContact': "Contact d'urgence",
+      'emergencyContactBody': 'Leurs messages importants passent même pendant les heures calmes.',
       'newMessage': 'Nouveau message',
       'quietHours': 'Heures calmes',
       'quietHoursBody': "En dehors de ces heures, seuls les messages urgents et vos contacts d'urgence passent.",
@@ -586,6 +592,8 @@ class L10n {
   String get done => t('done');
   String get copy => t('copy');
   String get copied => t('copied');
+  String get emergencyContact => t('emergencyContact');
+  String get emergencyContactBody => t('emergencyContactBody');
   String get newMessage => t('newMessage');
   String get quietHours => t('quietHours');
   String get quietHoursBody => t('quietHoursBody');
