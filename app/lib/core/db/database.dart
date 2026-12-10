@@ -1,0 +1,791 @@
+// The local, encrypted database.
+//
+// Everything the app knows lives here: it is the source of truth for the UI and
+// it is encrypted with SQLCipher using a key derived on the device. The relay
+// never sees any of it. Search uses FTS5, which ships with SQLCipher.
+import 'dart:convert';
+
+import 'package:sqflite_sqlcipher/sqflite.dart';
+
+import '../models/models.dart';
+
+/// Schema version. Bumped only with a migration in [_migrate].
+const int nabdSchemaVersion = 1;
+
+const String _schema = '''
+CREATE TABLE personas (
+  persona_index INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  bio TEXT NOT NULL DEFAULT '',
+  avatar_path TEXT,
+  relay_url TEXT NOT NULL DEFAULT '',
+  quiet_start INTEGER,
+  quiet_end INTEGER,
+  active INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE contacts (
+  identity TEXT NOT NULL,
+  persona_index INTEGER NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  username TEXT NOT NULL DEFAULT '',
+  avatar_path TEXT,
+  safety_number TEXT NOT NULL DEFAULT '',
+  verified INTEGER NOT NULL DEFAULT 0,
+  blocked INTEGER NOT NULL DEFAULT 0,
+  emergency INTEGER NOT NULL DEFAULT 0,
+  relay_url TEXT NOT NULL DEFAULT '',
+  request_pending INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (identity, persona_index)
+);
+CREATE TABLE chats (
+  id TEXT PRIMARY KEY,
+  persona_index INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  peer_identity TEXT,
+  group_id TEXT,
+  title TEXT NOT NULL DEFAULT '',
+  avatar_path TEXT,
+  muted INTEGER NOT NULL DEFAULT 0,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  archived INTEGER NOT NULL DEFAULT 0,
+  disappearing_seconds INTEGER NOT NULL DEFAULT 0,
+  unread INTEGER NOT NULL DEFAULT 0,
+  last_message_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX chats_persona ON chats(persona_index, archived, last_message_at DESC);
+CREATE TABLE messages (
+  id TEXT PRIMARY KEY,
+  chat_id TEXT NOT NULL,
+  sender_identity TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'text',
+  body TEXT NOT NULL DEFAULT '',
+  media TEXT,
+  sent_at INTEGER,
+  received_at INTEGER,
+  status TEXT NOT NULL DEFAULT 'pending',
+  reply_to TEXT,
+  edited_at INTEGER,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER,
+  urgency TEXT NOT NULL DEFAULT 'normal',
+  reactions TEXT NOT NULL DEFAULT '{}',
+  outgoing INTEGER NOT NULL DEFAULT 1,
+  starred INTEGER NOT NULL DEFAULT 0,
+  transcript TEXT
+);
+CREATE INDEX messages_chat ON messages(chat_id, sent_at DESC);
+CREATE VIRTUAL TABLE messages_fts USING fts5(message_id UNINDEXED, body);
+CREATE TABLE outbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  peer_identity TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE sessions (
+  peer_identity TEXT NOT NULL,
+  persona_index INTEGER NOT NULL,
+  state TEXT NOT NULL,
+  associated_data TEXT NOT NULL DEFAULT '',
+  established INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (peer_identity, persona_index)
+);
+CREATE TABLE prekeys (
+  persona_index INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  key_id INTEGER NOT NULL,
+  priv TEXT NOT NULL,
+  pub TEXT NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (persona_index, kind, key_id)
+);
+CREATE TABLE seen_envelopes (
+  id TEXT PRIMARY KEY,
+  seen_at INTEGER NOT NULL
+);
+CREATE TABLE sender_keys (
+  group_id TEXT NOT NULL,
+  sender_identity TEXT NOT NULL,
+  state TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (group_id, sender_identity)
+);
+CREATE TABLE groups (
+  id TEXT PRIMARY KEY,
+  persona_index INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  avatar_path TEXT,
+  invite_token TEXT,
+  members TEXT NOT NULL DEFAULT '[]',
+  admins TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE statuses (
+  id TEXT PRIMARY KEY,
+  persona_index INTEGER NOT NULL,
+  author_identity TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'text',
+  body TEXT NOT NULL DEFAULT '',
+  media TEXT,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX statuses_expiry ON statuses(expires_at);
+CREATE TABLE capsules (
+  id TEXT PRIMARY KEY,
+  chat_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  unlock_at INTEGER,
+  place_lat REAL,
+  place_lon REAL,
+  place_radius INTEGER,
+  place_label TEXT,
+  released INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE checkins (
+  id TEXT PRIMARY KEY,
+  deadline_at INTEGER NOT NULL,
+  contacts TEXT NOT NULL DEFAULT '[]',
+  note TEXT NOT NULL DEFAULT '',
+  location TEXT,
+  confirmed_at INTEGER,
+  released_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE media_cache (
+  blob_id TEXT PRIMARY KEY,
+  path TEXT NOT NULL,
+  mime TEXT,
+  byte_size INTEGER,
+  key_b64 TEXT,
+  nonce_b64 TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+''';
+
+/// Thin, typed wrapper over the encrypted SQLite database.
+class NabdDatabase {
+  NabdDatabase._(this.db);
+
+  final Database db;
+
+  /// Opens (and if needed creates) the encrypted database at [path].
+  static Future<NabdDatabase> open({
+    required String path,
+    required String password,
+  }) async {
+    final database = await openDatabase(
+      path,
+      password: password,
+      version: nabdSchemaVersion,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+      },
+      onCreate: (db, version) async {
+        await _createSchema(db);
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        await _migrate(db, oldVersion, newVersion);
+      },
+    );
+    return NabdDatabase._(database);
+  }
+
+  /// Opens an unencrypted in-memory database. Used by tests only.
+  static Future<NabdDatabase> openInMemory() async {
+    final database = await openDatabase(
+      inMemoryDatabasePath,
+      version: nabdSchemaVersion,
+      onCreate: (db, version) async {
+        await _createSchema(db);
+      },
+    );
+    return NabdDatabase._(database);
+  }
+
+  static Future<void> _createSchema(Database db) async {
+    for (final statement in _schema.split(';')) {
+      final trimmed = statement.trim();
+      if (trimmed.isEmpty) continue;
+      await db.execute('$trimmed;');
+    }
+  }
+
+  static Future<void> _migrate(Database db, int from, int to) async {
+    // Version 1 is the first public schema, so there is nothing to migrate yet.
+    // When a version 2 arrives it goes here, and the app must keep working with
+    // an old database instead of asking the user to start over.
+    if (from < 1) {
+      await _createSchema(db);
+    }
+  }
+
+  Future<void> close() => db.close();
+
+  // ---------------------------------------------------------------- settings
+
+  Future<String?> getSetting(String key) async {
+    final rows = await db.query('settings', where: 'key = ?', whereArgs: <Object?>[key], limit: 1);
+    if (rows.isEmpty) return null;
+    return rows.first['value'] as String?;
+  }
+
+  Future<void> setSetting(String key, String value) => db.insert(
+        'settings',
+        <String, Object?>{'key': key, 'value': value},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+  // ---------------------------------------------------------------- personas
+
+  Future<List<Persona>> personas() async {
+    final rows = await db.query('personas', orderBy: 'persona_index ASC');
+    return rows.map(Persona.fromMap).toList();
+  }
+
+  Future<Persona?> activePersona() async {
+    final rows = await db.query('personas', where: 'active = 1', limit: 1);
+    if (rows.isEmpty) return null;
+    return Persona.fromMap(rows.first);
+  }
+
+  Future<void> upsertPersona(Persona persona) => db.insert(
+        'personas',
+        persona.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+  Future<void> setActivePersona(int index) async {
+    await db.transaction((txn) async {
+      await txn.update('personas', <String, Object?>{'active': 0});
+      await txn.update('personas', <String, Object?>{'active': 1},
+          where: 'persona_index = ?', whereArgs: <Object?>[index]);
+    });
+  }
+
+  Future<void> deletePersona(int index) async {
+    await db.delete('personas', where: 'persona_index = ?', whereArgs: <Object?>[index]);
+    await db.delete('contacts', where: 'persona_index = ?', whereArgs: <Object?>[index]);
+    await db.delete('chats', where: 'persona_index = ?', whereArgs: <Object?>[index]);
+  }
+
+  // ---------------------------------------------------------------- contacts
+
+  Future<List<Contact>> contacts({required int personaIndex, bool includeRequests = false}) async {
+    final rows = await db.query(
+      'contacts',
+      where: includeRequests ? 'persona_index = ?' : 'persona_index = ? AND request_pending = 0',
+      whereArgs: <Object?>[personaIndex],
+      orderBy: 'name COLLATE NOCASE ASC',
+    );
+    return rows.map(Contact.fromMap).toList();
+  }
+
+  Future<Contact?> contact(String identity, int personaIndex) async {
+    final rows = await db.query(
+      'contacts',
+      where: 'identity = ? AND persona_index = ?',
+      whereArgs: <Object?>[identity, personaIndex],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return Contact.fromMap(rows.first);
+  }
+
+  Future<void> upsertContact(Contact contact) => db.insert(
+        'contacts',
+        contact.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+  Future<void> setContactFlag(String identity, int personaIndex, String column, bool value) =>
+      db.update(
+        'contacts',
+        <String, Object?>{column: value ? 1 : 0},
+        where: 'identity = ? AND persona_index = ?',
+        whereArgs: <Object?>[identity, personaIndex],
+      );
+
+  Future<void> deleteContact(String identity, int personaIndex) => db.delete(
+        'contacts',
+        where: 'identity = ? AND persona_index = ?',
+        whereArgs: <Object?>[identity, personaIndex],
+      );
+
+  // ------------------------------------------------------------------- chats
+
+  Future<List<Chat>> chats({required int personaIndex, bool archived = false}) async {
+    final rows = await db.query(
+      'chats',
+      where: 'persona_index = ? AND archived = ?',
+      whereArgs: <Object?>[personaIndex, archived ? 1 : 0],
+      orderBy: 'pinned DESC, COALESCE(last_message_at, created_at) DESC',
+    );
+    return rows.map(Chat.fromMap).toList();
+  }
+
+  Future<Chat?> chat(String id) async {
+    final rows = await db.query('chats', where: 'id = ?', whereArgs: <Object?>[id], limit: 1);
+    if (rows.isEmpty) return null;
+    return Chat.fromMap(rows.first);
+  }
+
+  Future<Chat?> directChatFor(String peerIdentity, int personaIndex) async {
+    final rows = await db.query(
+      'chats',
+      where: 'persona_index = ? AND kind = ? AND peer_identity = ?',
+      whereArgs: <Object?>[personaIndex, 'direct', peerIdentity],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return Chat.fromMap(rows.first);
+  }
+
+  Future<void> upsertChat(Chat chat) => db.insert(
+        'chats',
+        chat.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+  Future<void> updateChat(String id, Map<String, Object?> values) =>
+      db.update('chats', values, where: 'id = ?', whereArgs: <Object?>[id]);
+
+  Future<void> deleteChat(String id) async {
+    await db.delete('messages', where: 'chat_id = ?', whereArgs: <Object?>[id]);
+    await db.delete('outbox', where: 'chat_id = ?', whereArgs: <Object?>[id]);
+    await db.delete('chats', where: 'id = ?', whereArgs: <Object?>[id]);
+  }
+
+  // ---------------------------------------------------------------- messages
+
+  Future<void> insertMessage(Message message) async {
+    await db.insert('messages', message.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+      'messages_fts',
+      <String, Object?>{'message_id': message.id, 'body': message.body},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await db.update(
+      'chats',
+      <String, Object?>{
+        'last_message_at': (message.sentAt ?? DateTime.now()).millisecondsSinceEpoch,
+        'unread': message.outgoing ? 0 : null,
+      },
+      where: 'id = ?',
+      whereArgs: <Object?>[message.chatId],
+    );
+    if (!message.outgoing) {
+      await db.rawUpdate(
+        'UPDATE chats SET unread = unread + 1 WHERE id = ?',
+        <Object?>[message.chatId],
+      );
+    }
+  }
+
+  /// One page of a conversation, newest first. Callers page with [before].
+  Future<List<Message>> messages(String chatId, {DateTime? before, int limit = 50}) async {
+    final rows = await db.query(
+      'messages',
+      where: before == null ? 'chat_id = ?' : 'chat_id = ? AND sent_at < ?',
+      whereArgs: <Object?>[chatId, if (before != null) before.millisecondsSinceEpoch],
+      orderBy: 'sent_at DESC',
+      limit: limit,
+    );
+    return rows.map(Message.fromMap).toList();
+  }
+
+  Future<Message?> message(String id) async {
+    final rows = await db.query('messages', where: 'id = ?', whereArgs: <Object?>[id], limit: 1);
+    if (rows.isEmpty) return null;
+    return Message.fromMap(rows.first);
+  }
+
+  Future<void> updateMessage(String id, Map<String, Object?> values) async {
+    await db.update('messages', values, where: 'id = ?', whereArgs: <Object?>[id]);
+    if (values.containsKey('body')) {
+      await db.update(
+        'messages_fts',
+        <String, Object?>{'body': values['body']},
+        where: 'message_id = ?',
+        whereArgs: <Object?>[id],
+      );
+    }
+  }
+
+  Future<void> markChatRead(String chatId) =>
+      db.update('chats', <String, Object?>{'unread': 0}, where: 'id = ?', whereArgs: <Object?>[chatId]);
+
+  /// Full-text search across one persona's conversations.
+  Future<List<Message>> search(String query, {required int personaIndex, int limit = 50}) async {
+    if (query.trim().isEmpty) return <Message>[];
+    final rows = await db.rawQuery(
+      '''SELECT m.* FROM messages_fts f
+         JOIN messages m ON m.id = f.message_id
+         JOIN chats c ON c.id = m.chat_id
+         WHERE messages_fts MATCH ? AND c.persona_index = ?
+         ORDER BY m.sent_at DESC LIMIT ?''',
+      <Object?>['${query.trim()}*', personaIndex, limit],
+    );
+    return rows.map(Message.fromMap).toList();
+  }
+
+  Future<void> toggleStar(String messageId, bool starred) => db.update(
+        'messages',
+        <String, Object?>{'starred': starred ? 1 : 0},
+        where: 'id = ?',
+        whereArgs: <Object?>[messageId],
+      );
+
+  Future<List<Message>> starred({required int personaIndex}) async {
+    final rows = await db.rawQuery(
+      '''SELECT m.* FROM messages m JOIN chats c ON c.id = m.chat_id
+         WHERE m.starred = 1 AND c.persona_index = ? ORDER BY m.sent_at DESC''',
+      <Object?>[personaIndex],
+    );
+    return rows.map(Message.fromMap).toList();
+  }
+
+  /// Messages that should disappear, so a timer can delete them.
+  Future<List<Message>> expiredMessages(DateTime now) async {
+    final rows = await db.query(
+      'messages',
+      where: 'expires_at IS NOT NULL AND expires_at <= ?',
+      whereArgs: <Object?>[now.millisecondsSinceEpoch],
+    );
+    return rows.map(Message.fromMap).toList();
+  }
+
+  Future<void> purgeExpiredMessages(DateTime now) async {
+    final expired = await expiredMessages(now);
+    for (final m in expired) {
+      await db.delete('messages', where: 'id = ?', whereArgs: <Object?>[m.id]);
+      await db.delete('messages_fts', where: 'message_id = ?', whereArgs: <Object?>[m.id]);
+    }
+  }
+
+  /// "On this day" for Memory Lane (feature I): same calendar day, earlier years.
+  Future<List<Message>> onThisDay(DateTime day, {required int personaIndex}) async {
+    final start = DateTime(day.year, day.month, day.day).millisecondsSinceEpoch;
+    final rows = await db.rawQuery(
+      '''SELECT m.* FROM messages m JOIN chats c ON c.id = m.chat_id
+         WHERE c.persona_index = ?
+           AND strftime('%m-%d', m.sent_at / 1000, 'unixepoch') = ?
+           AND m.sent_at < ?
+         ORDER BY m.sent_at DESC LIMIT 50''',
+      <Object?>[personaIndex, '${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}', start],
+    );
+    return rows.map(Message.fromMap).toList();
+  }
+
+  // ------------------------------------------------------------------ outbox
+
+  Future<int> enqueueOutbox({
+    required String chatId,
+    required String messageId,
+    required String peerIdentity,
+    required Map<String, dynamic> payload,
+    DateTime? nextAttemptAt,
+  }) =>
+      db.insert('outbox', <String, Object?>{
+        'chat_id': chatId,
+        'message_id': messageId,
+        'peer_identity': peerIdentity,
+        'payload': jsonEncode(payload),
+        'attempts': 0,
+        'next_attempt_at': (nextAttemptAt ?? DateTime.now()).millisecondsSinceEpoch,
+        'created_at': DateTime.now().millisecondsSinceEpoch,
+      });
+
+  Future<List<Map<String, Object?>>> dueOutbox({int limit = 50}) => db.query(
+        'outbox',
+        where: 'next_attempt_at <= ?',
+        whereArgs: <Object?>[DateTime.now().millisecondsSinceEpoch],
+        orderBy: 'id ASC',
+        limit: limit,
+      );
+
+  Future<void> deleteOutbox(int id) => db.delete('outbox', where: 'id = ?', whereArgs: <Object?>[id]);
+
+  Future<void> retryOutbox(int id, int attempts, DateTime nextAttemptAt) => db.update(
+        'outbox',
+        <String, Object?>{'attempts': attempts, 'next_attempt_at': nextAttemptAt.millisecondsSinceEpoch},
+        where: 'id = ?',
+        whereArgs: <Object?>[id],
+      );
+
+  Future<int> outboxCount() async {
+    final rows = await db.rawQuery('SELECT COUNT(*) AS c FROM outbox');
+    return (rows.first['c'] as num).toInt();
+  }
+
+  // ---------------------------------------------------------------- sessions
+
+  Future<Map<String, Object?>?> sessionRow(String peerIdentity, int personaIndex) async {
+    final rows = await db.query(
+      'sessions',
+      where: 'peer_identity = ? AND persona_index = ?',
+      whereArgs: <Object?>[peerIdentity, personaIndex],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  Future<void> saveSession({
+    required String peerIdentity,
+    required int personaIndex,
+    required String state,
+    required String associatedData,
+    bool established = true,
+  }) =>
+      db.insert(
+        'sessions',
+        <String, Object?>{
+          'peer_identity': peerIdentity,
+          'persona_index': personaIndex,
+          'state': state,
+          'associated_data': associatedData,
+          'established': established ? 1 : 0,
+          'updated_at': DateTime.now().millisecondsSinceEpoch,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+  Future<void> deleteSession(String peerIdentity, int personaIndex) => db.delete(
+        'sessions',
+        where: 'peer_identity = ? AND persona_index = ?',
+        whereArgs: <Object?>[peerIdentity, personaIndex],
+      );
+
+  // ----------------------------------------------------------------- prekeys
+
+  Future<void> savePreKey({
+    required int personaIndex,
+    required String kind,
+    required int keyId,
+    required String priv,
+    required String pub,
+  }) =>
+      db.insert(
+        'prekeys',
+        <String, Object?>{
+          'persona_index': personaIndex,
+          'kind': kind,
+          'key_id': keyId,
+          'priv': priv,
+          'pub': pub,
+          'used': 0,
+          'created_at': DateTime.now().millisecondsSinceEpoch,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+  Future<List<Map<String, Object?>>> preKeys(int personaIndex, String kind, {bool unusedOnly = false}) =>
+      db.query(
+        'prekeys',
+        where: unusedOnly
+            ? 'persona_index = ? AND kind = ? AND used = 0'
+            : 'persona_index = ? AND kind = ?',
+        whereArgs: <Object?>[personaIndex, kind],
+        orderBy: 'key_id ASC',
+      );
+
+  Future<void> markPreKeyUsed(int personaIndex, String kind, int keyId) => db.update(
+        'prekeys',
+        <String, Object?>{'used': 1},
+        where: 'persona_index = ? AND kind = ? AND key_id = ?',
+        whereArgs: <Object?>[personaIndex, kind, keyId],
+      );
+
+  Future<int> nextPreKeyId(int personaIndex, String kind) async {
+    final rows = await db.rawQuery(
+      'SELECT MAX(key_id) AS m FROM prekeys WHERE persona_index = ? AND kind = ?',
+      <Object?>[personaIndex, kind],
+    );
+    final max = rows.first['m'];
+    return max == null ? 1 : (max as num).toInt() + 1;
+  }
+
+  // ------------------------------------------------------- envelope dedupe
+
+  Future<bool> hasSeenEnvelope(String id) async {
+    final rows = await db.query('seen_envelopes', where: 'id = ?', whereArgs: <Object?>[id], limit: 1);
+    return rows.isNotEmpty;
+  }
+
+  Future<void> markEnvelopeSeen(String id) => db.insert(
+        'seen_envelopes',
+        <String, Object?>{'id': id, 'seen_at': DateTime.now().millisecondsSinceEpoch},
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+
+  // ------------------------------------------------------------ sender keys
+
+  Future<void> saveSenderKey({
+    required String groupId,
+    required String senderIdentity,
+    required String state,
+  }) =>
+      db.insert(
+        'sender_keys',
+        <String, Object?>{
+          'group_id': groupId,
+          'sender_identity': senderIdentity,
+          'state': state,
+          'updated_at': DateTime.now().millisecondsSinceEpoch,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+  Future<String?> senderKey(String groupId, String senderIdentity) async {
+    final rows = await db.query(
+      'sender_keys',
+      where: 'group_id = ? AND sender_identity = ?',
+      whereArgs: <Object?>[groupId, senderIdentity],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first['state'] as String?;
+  }
+
+  // ----------------------------------------------------------------- groups
+
+  Future<void> upsertGroup(Map<String, Object?> group) => db.insert(
+        'groups',
+        group,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+  Future<List<Map<String, Object?>>> groups(int personaIndex) =>
+      db.query('groups', where: 'persona_index = ?', whereArgs: <Object?>[personaIndex]);
+
+  // ---------------------------------------------------------------- statuses
+
+  Future<void> insertStatus(Map<String, Object?> status) => db.insert(
+        'statuses',
+        status,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+  Future<List<Map<String, Object?>>> activeStatuses(DateTime now) => db.query(
+        'statuses',
+        where: 'expires_at > ?',
+        whereArgs: <Object?>[now.millisecondsSinceEpoch],
+        orderBy: 'created_at DESC',
+      );
+
+  Future<void> purgeExpiredStatuses(DateTime now) =>
+      db.delete('statuses', where: 'expires_at <= ?', whereArgs: <Object?>[now.millisecondsSinceEpoch]);
+
+  // ---------------------------------------------------------------- capsules
+
+  Future<void> insertCapsule(Map<String, Object?> capsule) => db.insert(
+        'capsules',
+        capsule,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+  Future<List<Map<String, Object?>>> capsulesForChat(String chatId) =>
+      db.query('capsules', where: 'chat_id = ?', whereArgs: <Object?>[chatId]);
+
+  Future<void> markCapsuleReleased(String id) => db.update(
+        'capsules',
+        <String, Object?>{'released': 1},
+        where: 'id = ?',
+        whereArgs: <Object?>[id],
+      );
+
+  // ---------------------------------------------------------------- checkins
+
+  Future<void> insertCheckin(Map<String, Object?> checkin) => db.insert(
+        'checkins',
+        checkin,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+  Future<List<Map<String, Object?>>> openCheckins(DateTime now) => db.query(
+        'checkins',
+        where: 'confirmed_at IS NULL AND released_at IS NULL AND deadline_at > ?',
+        whereArgs: <Object?>[now.millisecondsSinceEpoch],
+        orderBy: 'deadline_at ASC',
+      );
+
+  Future<void> confirmCheckin(String id) => db.update(
+        'checkins',
+        <String, Object?>{'confirmed_at': DateTime.now().millisecondsSinceEpoch},
+        where: 'id = ?',
+        whereArgs: <Object?>[id],
+      );
+
+  Future<void> markCheckinReleased(String id) => db.update(
+        'checkins',
+        <String, Object?>{'released_at': DateTime.now().millisecondsSinceEpoch},
+        where: 'id = ?',
+        whereArgs: <Object?>[id],
+      );
+
+  // ------------------------------------------------------------- media cache
+
+  Future<void> cacheMedia(Map<String, Object?> media) => db.insert(
+        'media_cache',
+        media,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+  Future<Map<String, Object?>?> cachedMedia(String blobId) async {
+    final rows = await db.query('media_cache', where: 'blob_id = ?', whereArgs: <Object?>[blobId], limit: 1);
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  /// Everything, for an encrypted backup export.
+  Future<Map<String, List<Map<String, Object?>>>> exportAll() async {
+    const tables = <String>[
+      'personas',
+      'contacts',
+      'chats',
+      'messages',
+      'sessions',
+      'prekeys',
+      'sender_keys',
+      'groups',
+      'statuses',
+      'capsules',
+      'checkins',
+      'settings',
+    ];
+    final out = <String, List<Map<String, Object?>>>{};
+    for (final table in tables) {
+      out[table] = await db.query(table);
+    }
+    return out;
+  }
+
+  /// Restores a backup produced by [exportAll].
+  Future<void> importAll(Map<String, dynamic> data) async {
+    await db.transaction((txn) async {
+      for (final entry in data.entries) {
+        final table = entry.key;
+        final rows = entry.value;
+        if (rows is! List) continue;
+        await txn.delete(table);
+        for (final row in rows) {
+          if (row is Map) {
+            await txn.insert(table, row.cast<String, Object?>());
+          }
+        }
+      }
+    });
+  }
+}

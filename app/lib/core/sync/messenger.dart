@@ -1,0 +1,724 @@
+// The messenger: the piece that ties the database, the relay and the crypto
+// together. The UI talks to this class and nothing else.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import '../crypto/bytes.dart';
+import '../crypto/kdf.dart';
+import '../crypto/sender_key.dart';
+import '../db/database.dart';
+import '../models/models.dart';
+import '../net/relay_client.dart';
+import '../protocol/wire.dart';
+import 'session_manager.dart';
+
+/// Something the UI should react to.
+sealed class MessengerEvent {
+  const MessengerEvent();
+}
+
+/// A message was added or changed.
+class MessageEvent extends MessengerEvent {
+  const MessageEvent(this.chatId, this.message);
+  final String chatId;
+  final Message message;
+}
+
+/// A chat appeared or its metadata changed.
+class ChatEvent extends MessengerEvent {
+  const ChatEvent(this.chatId);
+  final String chatId;
+}
+
+/// Someone is typing (or stopped).
+class TypingEvent extends MessengerEvent {
+  const TypingEvent(this.chatId, this.peerIdentity, this.typing);
+  final String chatId;
+  final String peerIdentity;
+  final bool typing;
+}
+
+/// An inbound call signal.
+class CallEvent extends MessengerEvent {
+  const CallEvent(this.chatId, this.signal, this.data);
+  final String chatId;
+  final String signal;
+  final Map<String, dynamic> data;
+}
+
+/// Something went wrong that the user should hear about.
+class MessengerError extends MessengerEvent {
+  const MessengerError(this.message, {this.retryable = true});
+  final String message;
+  final bool retryable;
+}
+
+/// Sends and receives messages for one persona on one relay.
+class MessengerService {
+  MessengerService({
+    required this.db,
+    required this.relay,
+    required this.sessions,
+    required this.personaIndex,
+    required this.selfIdentity,
+  });
+
+  final NabdDatabase db;
+  final RelayClient relay;
+  final SessionManager sessions;
+  final int personaIndex;
+  final String selfIdentity;
+
+  final StreamController<MessengerEvent> _events = StreamController<MessengerEvent>.broadcast();
+
+  /// Everything the UI listens to.
+  Stream<MessengerEvent> get events => _events.stream;
+
+  bool _flushing = false;
+  bool _polling = false;
+
+  /// Returns the direct chat with [contact], creating it on first use.
+  Future<Chat> ensureDirectChat(Contact contact) async {
+    final existing = await db.directChatFor(contact.identity, personaIndex);
+    if (existing != null) return existing;
+    final chat = Chat(
+      id: newNabdId(),
+      personaIndex: personaIndex,
+      kind: 'direct',
+      peerIdentity: contact.identity,
+      title: contact.name,
+      createdAt: DateTime.now(),
+    );
+    await db.upsertChat(chat);
+    _events.add(ChatEvent(chat.id));
+    return chat;
+  }
+
+  /// Sends a text message.
+  Future<Message> sendText({
+    required Chat chat,
+    required String body,
+    String? replyTo,
+    Urgency urgency = Urgency.normal,
+  }) async {
+    final peer = chat.peerIdentity;
+    if (peer == null) {
+      throw StateError('text sending for groups goes through sendGroupText');
+    }
+    final now = DateTime.now();
+    final id = newNabdId();
+    final message = Message(
+      id: id,
+      chatId: chat.id,
+      senderIdentity: selfIdentity,
+      kind: MessageKind.text,
+      body: body,
+      sentAt: now,
+      status: MessageStatus.pending,
+      replyTo: replyTo,
+      urgency: urgency,
+      outgoing: true,
+      expiresAt: chat.disappearingSeconds > 0 ? now.add(Duration(seconds: chat.disappearingSeconds)) : null,
+    );
+    await db.insertMessage(message);
+    _events.add(MessageEvent(chat.id, message));
+
+    final payload = textPayload(
+      chatId: chat.id,
+      messageId: id,
+      body: body,
+      replyTo: replyTo,
+      urgency: urgency.name,
+      disappearSeconds: chat.disappearingSeconds > 0 ? chat.disappearingSeconds : null,
+    );
+    await _queue(chat: chat, peer: peer, messageId: id, payload: payload);
+    return message;
+  }
+
+  /// Encrypts, uploads and sends an attachment.
+  Future<Message> sendAttachment({
+    required Chat chat,
+    required MessageKind kind,
+    required Uint8List bytes,
+    required String mimeType,
+    required String fileName,
+    String caption = '',
+  }) async {
+    final peer = chat.peerIdentity;
+    if (peer == null) throw StateError('attachments to groups are not implemented yet');
+    final key = randomBytes(32);
+    final nonce = randomBytes(aeadNonceLength);
+    final sealed = await aeadSeal(key: key, nonce: nonce, plaintext: bytes);
+    final blobId = await relay.uploadBlob(sealed);
+    final media = <String, dynamic>{
+      'blob': blobId,
+      'key': b64u(key),
+      'nonce': b64u(nonce),
+      'mime': mimeType,
+      'name': fileName,
+      'size': bytes.length,
+    };
+    final now = DateTime.now();
+    final id = newNabdId();
+    final message = Message(
+      id: id,
+      chatId: chat.id,
+      senderIdentity: selfIdentity,
+      kind: kind,
+      body: caption,
+      media: media,
+      sentAt: now,
+      status: MessageStatus.pending,
+      outgoing: true,
+      expiresAt: chat.disappearingSeconds > 0 ? now.add(Duration(seconds: chat.disappearingSeconds)) : null,
+    );
+    await db.insertMessage(message);
+    _events.add(MessageEvent(chat.id, message));
+    await _queue(
+      chat: chat,
+      peer: peer,
+      messageId: id,
+      payload: mediaPayload(
+        chatId: chat.id,
+        messageId: id,
+        kind: kind.name,
+        media: media,
+        caption: caption,
+        disappearSeconds: chat.disappearingSeconds > 0 ? chat.disappearingSeconds : null,
+      ),
+    );
+    return message;
+  }
+
+  /// Downloads and decrypts an attachment into memory.
+  Future<Uint8List> openAttachment(Map<String, dynamic> media) async {
+    final sealed = await relay.downloadBlob(media['blob'] as String);
+    return aeadOpen(
+      key: b64uDecode(media['key'] as String),
+      nonce: b64uDecode(media['nonce'] as String),
+      sealed: sealed,
+    );
+  }
+
+  /// Sends a reaction.
+  Future<void> sendReaction({required Chat chat, required Message message, required String emoji}) async {
+    final peer = chat.peerIdentity;
+    if (peer == null) return;
+    final reactions = Map<String, List<String>>.from(message.reactions);
+    final list = List<String>.from(reactions[emoji] ?? const <String>[]);
+    if (!list.contains(selfIdentity)) list.add(selfIdentity);
+    reactions[emoji] = list;
+    await db.updateMessage(message.id, <String, Object?>{'reactions': jsonEncode(reactions)});
+    final updated = await db.message(message.id);
+    if (updated != null) _events.add(MessageEvent(chat.id, updated));
+    await _queue(
+      chat: chat,
+      peer: peer,
+      messageId: newNabdId(),
+      payload: reactionPayload(chatId: chat.id, messageId: message.id, emoji: emoji),
+    );
+  }
+
+  /// Edits one of my own messages.
+  Future<void> editMessage({required Chat chat, required Message message, required String body}) async {
+    final peer = chat.peerIdentity;
+    if (peer == null) return;
+    await db.updateMessage(message.id, <String, Object?>{
+      'body': body,
+      'edited_at': DateTime.now().millisecondsSinceEpoch,
+    });
+    final updated = await db.message(message.id);
+    if (updated != null) _events.add(MessageEvent(chat.id, updated));
+    await _queue(
+      chat: chat,
+      peer: peer,
+      messageId: newNabdId(),
+      payload: editPayload(chatId: chat.id, messageId: message.id, body: body),
+    );
+  }
+
+  /// Deletes a message for everyone.
+  Future<void> deleteMessage({required Chat chat, required Message message}) async {
+    final peer = chat.peerIdentity;
+    if (peer == null) return;
+    await db.updateMessage(message.id, <String, Object?>{'deleted': 1, 'body': ''});
+    final updated = await db.message(message.id);
+    if (updated != null) _events.add(MessageEvent(chat.id, updated));
+    await _queue(
+      chat: chat,
+      peer: peer,
+      messageId: newNabdId(),
+      payload: deletePayload(chatId: chat.id, messageId: message.id),
+    );
+  }
+
+  /// Tells the peer that this device is typing. Nothing is stored.
+  Future<void> sendTyping(Chat chat, bool typing) async {
+    final peer = chat.peerIdentity;
+    if (peer == null) return;
+    await _queue(
+      chat: chat,
+      peer: peer,
+      messageId: newNabdId(),
+      payload: typingPayload(chatId: chat.id, on: typing),
+      retry: false,
+    );
+  }
+
+  /// Acknowledges read state, which also tells the peer.
+  Future<void> markRead(Chat chat) async {
+    final peer = chat.peerIdentity;
+    await db.markChatRead(chat.id);
+    if (peer == null) return;
+    final recent = await db.messages(chat.id, limit: 1);
+    if (recent.isEmpty) return;
+    await _queue(
+      chat: chat,
+      peer: peer,
+      messageId: newNabdId(),
+      payload: receiptPayload(chatId: chat.id, messageId: recent.first.id, status: 'read'),
+      retry: false,
+    );
+  }
+
+  /// Sends a group message: sealed with my sender key, then delivered to each
+  /// member over that member's pairwise session.
+  Future<Message> sendGroupText({required Chat chat, required String body}) async {
+    final groupId = chat.groupId;
+    if (groupId == null) throw StateError('not a group chat');
+    final memberRows = await db.groups(personaIndex);
+    final group = memberRows.firstWhere((g) => g['id'] == groupId);
+    final members = (jsonDecode(group['members'] as String) as List<dynamic>).cast<String>();
+    final senderKeyJson = await db.senderKey(groupId, selfIdentity);
+    final state = senderKeyJson == null
+        ? SenderKeyState.fresh(groupId: groupId, senderIdentity: selfIdentity)
+        : SenderKeyState.fromJson(jsonDecode(senderKeyJson) as Map<String, dynamic>);
+    final id = newNabdId();
+    final inner = textPayload(chatId: chat.id, messageId: id, body: body);
+    final sealed = await senderKeyEncrypt(state: state, plaintext: utf8Bytes(jsonEncode(inner)));
+    await db.saveSenderKey(groupId: groupId, senderIdentity: selfIdentity, state: jsonEncode(state.toJson()));
+
+    final message = Message(
+      id: id,
+      chatId: chat.id,
+      senderIdentity: selfIdentity,
+      kind: MessageKind.text,
+      body: body,
+      sentAt: DateTime.now(),
+      status: MessageStatus.pending,
+      outgoing: true,
+    );
+    await db.insertMessage(message);
+    _events.add(MessageEvent(chat.id, message));
+
+    final envelopePayload = groupPayload(
+      chatId: chat.id,
+      groupId: groupId,
+      senderIdentity: selfIdentity,
+      iteration: sealed.iteration,
+      nonce: b64u(sealed.nonce),
+      ciphertext: b64u(sealed.ciphertext),
+      innerKind: PayloadKind.text,
+    );
+    for (final member in members) {
+      if (member == selfIdentity) continue;
+      await _queue(chat: chat, peer: member, messageId: newNabdId(), payload: envelopePayload);
+    }
+    return message;
+  }
+
+  /// Hands out my sender key to every member of a group, over pairwise sessions.
+  Future<void> distributeSenderKey({required Chat chat, required List<String> members}) async {
+    final groupId = chat.groupId;
+    if (groupId == null) return;
+    final state = SenderKeyState.fresh(groupId: groupId, senderIdentity: selfIdentity);
+    await db.saveSenderKey(groupId: groupId, senderIdentity: selfIdentity, state: jsonEncode(state.toJson()));
+    for (final member in members) {
+      if (member == selfIdentity) continue;
+      await _queue(
+        chat: chat,
+        peer: member,
+        messageId: newNabdId(),
+        payload: senderKeyPayload(
+          chatId: chat.id,
+          groupId: groupId,
+          chainKey: b64u(state.chainKey),
+          iteration: state.iteration,
+        ),
+      );
+    }
+  }
+
+  /// A time-locked capsule: the sealed body only becomes readable at [unlockAt].
+  Future<Message> sendCapsule({
+    required Chat chat,
+    required String body,
+    required DateTime unlockAt,
+    String mode = 'time',
+  }) async {
+    final peer = chat.peerIdentity;
+    if (peer == null) throw StateError('capsules need a direct chat');
+    final id = newNabdId();
+    final message = Message(
+      id: id,
+      chatId: chat.id,
+      senderIdentity: selfIdentity,
+      kind: MessageKind.text,
+      body: body,
+      sentAt: DateTime.now(),
+      status: MessageStatus.pending,
+      outgoing: true,
+    );
+    await db.insertMessage(message);
+    await db.insertCapsule(<String, Object?>{
+      'id': id,
+      'chat_id': chat.id,
+      'message_id': id,
+      'mode': mode,
+      'unlock_at': unlockAt.millisecondsSinceEpoch,
+      'released': 0,
+      'created_at': DateTime.now().millisecondsSinceEpoch,
+    });
+    _events.add(MessageEvent(chat.id, message));
+    await _queue(
+      chat: chat,
+      peer: peer,
+      messageId: id,
+      payload: capsulePayload(
+        chatId: chat.id,
+        messageId: id,
+        mode: mode,
+        body: body,
+        unlockAt: unlockAt.millisecondsSinceEpoch ~/ 1000,
+      ),
+    );
+    return message;
+  }
+
+  /// Adds a message to the outbox and tries to send it right away.
+  Future<void> _queue({
+    required Chat chat,
+    required String peer,
+    required String messageId,
+    required Map<String, dynamic> payload,
+    bool retry = true,
+  }) async {
+    Uint8List sealed;
+    try {
+      sealed = await sessions.seal(
+        relay: relay,
+        peerIdentity: peer,
+        chatId: chat.id,
+        payload: payload,
+      );
+    } on RelayException catch (e) {
+      if (retry) {
+        await db.enqueueOutbox(
+          chatId: chat.id,
+          messageId: messageId,
+          peerIdentity: peer,
+          payload: <String, dynamic>{'wire': '', 'payload': payload},
+        );
+      }
+      _events.add(MessengerError(e.message));
+      return;
+    }
+    await db.enqueueOutbox(
+      chatId: chat.id,
+      messageId: messageId,
+      peerIdentity: peer,
+      payload: <String, dynamic>{'wire': b64u(sealed)},
+    );
+    await flushOutbox();
+  }
+
+  /// Sends everything that is due, with exponential backoff on failure.
+  Future<int> flushOutbox() async {
+    if (_flushing) return 0;
+    _flushing = true;
+    var sent = 0;
+    try {
+      final due = await db.dueOutbox();
+      for (final row in due) {
+        final id = (row['id'] as num).toInt();
+        final messageId = row['message_id'] as String;
+        final peer = row['peer_identity'] as String;
+        final payload = jsonDecode(row['payload'] as String) as Map<String, dynamic>;
+        final wireB64 = payload['wire'] as String?;
+        if (wireB64 == null || wireB64.isEmpty) {
+          final inner = payload['payload'];
+          if (inner is! Map<String, dynamic>) {
+            await db.deleteOutbox(id);
+            continue;
+          }
+          try {
+            final sealed = await sessions.seal(
+              relay: relay,
+              peerIdentity: peer,
+              chatId: row['chat_id'] as String,
+              payload: inner,
+            );
+            payload['wire'] = b64u(sealed);
+          } on Object catch (e) {
+            await _backoff(id, row, e);
+            continue;
+          }
+        }
+        try {
+          await relay.sendEnvelope(
+            to: peer,
+            id: messageId,
+            ciphertext: b64uDecode(payload['wire'] as String),
+          );
+          await db.deleteOutbox(id);
+          final existing = await db.message(messageId);
+          if (existing != null && existing.status == MessageStatus.pending) {
+            await db.updateMessage(messageId, <String, Object?>{'status': MessageStatus.sent.name});
+            final updated = await db.message(messageId);
+            if (updated != null) _events.add(MessageEvent(existing.chatId, updated));
+          }
+          sent++;
+        } on RelayException catch (e) {
+          if (!e.isRetryable) {
+            await db.deleteOutbox(id);
+            await db.updateMessage(messageId, <String, Object?>{'status': MessageStatus.failed.name});
+            _events.add(MessengerError(e.message, retryable: false));
+          } else {
+            await _backoff(id, row, e);
+          }
+        } on Object catch (e) {
+          await _backoff(id, row, e);
+        }
+      }
+    } finally {
+      _flushing = false;
+    }
+    return sent;
+  }
+
+  Future<void> _backoff(int id, Map<String, Object?> row, Object error) async {
+    final attempts = ((row['attempts'] as num?)?.toInt() ?? 0) + 1;
+    final delaySeconds = min(600, pow(2, min(attempts, 9)).toInt() * 5);
+    await db.retryOutbox(id, attempts, DateTime.now().add(Duration(seconds: delaySeconds)));
+    if (attempts == 1) {
+      _events.add(MessengerError('could not reach the relay: $error'));
+    }
+  }
+
+  /// Fetches, decrypts and stores everything waiting on the relay.
+  Future<int> pollOnce({int limit = 100}) async {
+    if (_polling) return 0;
+    _polling = true;
+    var handled = 0;
+    try {
+      final envelopes = await relay.fetchEnvelopes(limit: limit);
+      final acked = <String>[];
+      for (final envelope in envelopes) {
+        if (await db.hasSeenEnvelope(envelope.id)) {
+          acked.add(envelope.id);
+          continue;
+        }
+        try {
+          final wire = WireEnvelope.decode(envelope.ciphertext);
+          final opened = await sessions.open(wire);
+          await _route(opened);
+          await db.markEnvelopeSeen(envelope.id);
+          acked.add(envelope.id);
+          handled++;
+        } on MissingSessionException {
+          await db.markEnvelopeSeen(envelope.id);
+          acked.add(envelope.id);
+        } on Object catch (e) {
+          await db.markEnvelopeSeen(envelope.id);
+          acked.add(envelope.id);
+          _events.add(MessengerError('could not read a message: $e'));
+        }
+      }
+      await relay.ackEnvelopes(acked);
+    } on RelayException catch (e) {
+      _events.add(MessengerError(e.message));
+    } finally {
+      _polling = false;
+    }
+    return handled;
+  }
+
+  /// Handles one decrypted payload.
+  Future<void> _route(OpenedEnvelope opened) async {
+    final payload = opened.payload;
+    final kind = payload['k'] as String? ?? '';
+    final peer = opened.peerIdentity;
+    final chatId = (payload['c'] as String?)?.isNotEmpty == true ? payload['c'] as String : opened.chatId;
+
+    switch (kind) {
+      case PayloadKind.typing:
+        _events.add(TypingEvent(chatId, peer, payload['on'] == true));
+        return;
+      case PayloadKind.receipt:
+        final target = payload['i'] as String?;
+        if (target != null) {
+          await db.updateMessage(target, <String, Object?>{'status': payload['s'] as String? ?? 'delivered'});
+          final updated = await db.message(target);
+          if (updated != null) _events.add(MessageEvent(updated.chatId, updated));
+        }
+        return;
+      case PayloadKind.reaction:
+        final target = payload['i'] as String?;
+        final emoji = payload['e'] as String?;
+        if (target != null && emoji != null) {
+          final message = await db.message(target);
+          if (message != null) {
+            final reactions = Map<String, List<String>>.from(message.reactions);
+            final list = List<String>.from(reactions[emoji] ?? const <String>[]);
+            if (!list.contains(peer)) list.add(peer);
+            reactions[emoji] = list;
+            await db.updateMessage(target, <String, Object?>{'reactions': jsonEncode(reactions)});
+            final updated = await db.message(target);
+            if (updated != null) _events.add(MessageEvent(updated.chatId, updated));
+          }
+        }
+        return;
+      case PayloadKind.edit:
+        final target = payload['i'] as String?;
+        if (target != null) {
+          await db.updateMessage(target, <String, Object?>{
+            'body': payload['b'] as String? ?? '',
+            'edited_at': DateTime.now().millisecondsSinceEpoch,
+          });
+          final updated = await db.message(target);
+          if (updated != null) _events.add(MessageEvent(updated.chatId, updated));
+        }
+        return;
+      case PayloadKind.delete:
+        final target = payload['i'] as String?;
+        if (target != null) {
+          await db.updateMessage(target, <String, Object?>{'deleted': 1, 'body': ''});
+          final updated = await db.message(target);
+          if (updated != null) _events.add(MessageEvent(updated.chatId, updated));
+        }
+        return;
+      case PayloadKind.call:
+        _events.add(CallEvent(
+          chatId,
+          payload['s'] as String? ?? '',
+          payload['d'] as Map<String, dynamic>? ?? const <String, dynamic>{},
+        ));
+        return;
+      case PayloadKind.senderKey:
+        final groupId = payload['g'] as String?;
+        if (groupId != null) {
+          final state = SenderKeyState(
+            groupId: groupId,
+            senderIdentity: peer,
+            chainKey: b64uDecode(payload['ck'] as String),
+            iteration: (payload['it'] as num?)?.toInt() ?? 0,
+          );
+          await db.saveSenderKey(groupId: groupId, senderIdentity: peer, state: jsonEncode(state.toJson()));
+        }
+        return;
+      case PayloadKind.group:
+        await _routeGroup(chatId, peer, payload);
+        return;
+      case PayloadKind.text:
+      case PayloadKind.media:
+      case PayloadKind.capsule:
+      case PayloadKind.checkin:
+        await _storeIncoming(chatId, peer, payload);
+        return;
+      default:
+        return;
+    }
+  }
+
+  Future<void> _routeGroup(String chatId, String peer, Map<String, dynamic> payload) async {
+    final groupId = payload['g'] as String?;
+    if (groupId == null) return;
+    final stored = await db.senderKey(groupId, peer);
+    if (stored == null) {
+      _events.add(MessengerError('a group message arrived before its key'));
+      return;
+    }
+    final state = SenderKeyState.fromJson(jsonDecode(stored) as Map<String, dynamic>);
+    final message = GroupMessage(
+      groupId: groupId,
+      senderIdentity: peer,
+      iteration: (payload['it'] as num).toInt(),
+      nonce: b64uDecode(payload['n'] as String),
+      ciphertext: b64uDecode(payload['ct'] as String),
+    );
+    final clear = await senderKeyDecrypt(state: state, message: message);
+    await db.saveSenderKey(groupId: groupId, senderIdentity: peer, state: jsonEncode(state.toJson()));
+    final inner = jsonDecode(utf8.decode(clear)) as Map<String, dynamic>;
+    await _storeIncoming(chatId, peer, inner);
+  }
+
+  Future<void> _storeIncoming(String chatId, String peer, Map<String, dynamic> payload) async {
+    var chat = await db.chat(chatId);
+    if (chat == null) {
+      var contact = await db.contact(peer, personaIndex);
+      if (contact == null) {
+        contact = Contact(
+          identity: peer,
+          personaIndex: personaIndex,
+          name: '',
+          requestPending: true,
+          createdAt: DateTime.now(),
+        );
+        await db.upsertContact(contact);
+      }
+      chat = Chat(
+        id: chatId,
+        personaIndex: personaIndex,
+        kind: 'direct',
+        peerIdentity: peer,
+        title: contact.name,
+        createdAt: DateTime.now(),
+      );
+      await db.upsertChat(chat);
+      _events.add(ChatEvent(chat.id));
+    }
+
+    final messageId = payload['i'] as String? ?? newNabdId();
+    final kindName = payload['k'] == PayloadKind.media ? (payload['m'] as String? ?? 'file') : 'text';
+    final expires = payload['d'] is num
+        ? DateTime.now().add(Duration(seconds: (payload['d'] as num).toInt()))
+        : null;
+    final message = Message(
+      id: messageId,
+      chatId: chat.id,
+      senderIdentity: peer,
+      kind: messageKindFromString(kindName),
+      body: payload['b'] as String? ?? '',
+      media: payload['a'] as Map<String, dynamic>?,
+      sentAt: DateTime.now(),
+      receivedAt: DateTime.now(),
+      status: MessageStatus.delivered,
+      replyTo: payload['r'] as String?,
+      urgency: urgencyFromString(payload['u'] as String?),
+      outgoing: false,
+      expiresAt: expires,
+    );
+    await db.insertMessage(message);
+    _events.add(MessageEvent(chat.id, message));
+
+    if (payload['k'] == PayloadKind.capsule) {
+      final unlockAt = payload['at'];
+      await db.insertCapsule(<String, Object?>{
+        'id': messageId,
+        'chat_id': chat.id,
+        'message_id': messageId,
+        'mode': payload['mode'] as String? ?? 'time',
+        'unlock_at': unlockAt is num ? unlockAt.toInt() * 1000 : null,
+        'place_label': payload['place'],
+        'released': unlockAt is num && DateTime.now().millisecondsSinceEpoch >= unlockAt.toInt() * 1000 ? 1 : 0,
+        'created_at': DateTime.now().millisecondsSinceEpoch,
+      });
+    }
+  }
+
+  Future<void> dispose() async {
+    await _events.close();
+  }
+}

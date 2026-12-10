@@ -1,0 +1,454 @@
+// One conversation. Everything the user does with messages happens here.
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/l10n/strings.dart';
+import '../../core/models/models.dart';
+import '../../core/state/app_controller.dart';
+import '../../core/sync/messenger.dart';
+
+/// A single chat.
+class ChatScreen extends ConsumerStatefulWidget {
+  const ChatScreen({super.key, required this.chatId});
+
+  final String chatId;
+
+  @override
+  ConsumerState<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends ConsumerState<ChatScreen> {
+  final TextEditingController _input = TextEditingController();
+  final ScrollController _scroll = ScrollController();
+  List<Message> _messages = const <Message>[];
+  Chat? _chat;
+  bool _peerTyping = false;
+  String? _replyTo;
+  Urgency _urgency = Urgency.normal;
+  StreamSubscription<MessengerEvent>? _sub;
+  Timer? _typingTimer;
+  bool _sentTyping = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    final services = ref.read(appControllerProvider).services;
+    _sub = services?.messenger.events.listen((event) {
+      if (event is MessageEvent && event.chatId == widget.chatId) {
+        unawaited(_load());
+      } else if (event is TypingEvent && event.chatId == widget.chatId) {
+        if (mounted) setState(() => _peerTyping = event.typing);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    _typingTimer?.cancel();
+    _input.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final services = ref.read(appControllerProvider).services;
+    if (services == null) return;
+    final chat = await services.db.chat(widget.chatId);
+    final messages = await services.db.messages(widget.chatId, limit: 200);
+    if (!mounted) return;
+    setState(() {
+      _chat = chat;
+      _messages = messages.reversed.toList();
+    });
+    if (chat != null) {
+      await services.messenger.markRead(chat);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      }
+    });
+  }
+
+  Future<void> _send() async {
+    final text = _input.text.trim();
+    if (text.isEmpty) return;
+    final services = ref.read(appControllerProvider).services;
+    final chat = _chat;
+    if (services == null || chat == null) return;
+    _input.clear();
+    final replyTo = _replyTo;
+    setState(() => _replyTo = null);
+    try {
+      if (chat.isGroup) {
+        await services.messenger.sendGroupText(chat: chat, body: text);
+      } else {
+        await services.messenger.sendText(chat: chat, body: text, replyTo: replyTo, urgency: _urgency);
+      }
+    } on Object catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
+    await _load();
+  }
+
+  void _onChanged(String value) {
+    final services = ref.read(appControllerProvider).services;
+    final chat = _chat;
+    if (services == null || chat == null) return;
+    if (!_sentTyping && value.isNotEmpty) {
+      _sentTyping = true;
+      unawaited(services.messenger.sendTyping(chat, true));
+    }
+    _typingTimer?.cancel();
+    _typingTimer = Timer(const Duration(seconds: 3), () {
+      _sentTyping = false;
+      unawaited(services.messenger.sendTyping(chat, false));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(appControllerProvider);
+    final l10n = L10n(state.locale.languageCode);
+    final services = state.services;
+    final chat = _chat;
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(chat == null || chat.title.isEmpty ? l10n.chats : chat.title),
+            if (_peerTyping)
+              Text(l10n.typing, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.primary)),
+          ],
+        ),
+        actions: <Widget>[
+          IconButton(
+            tooltip: l10n.disappearing,
+            icon: const Icon(Icons.timer_outlined),
+            onPressed: chat == null ? null : () => _pickDisappearing(chat, l10n),
+          ),
+        ],
+      ),
+      body: Column(
+        children: <Widget>[
+          Expanded(
+            child: _messages.isEmpty
+                ? Center(child: Text(l10n.noChatsBody, textAlign: TextAlign.center))
+                : ListView.builder(
+                    controller: _scroll,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    itemCount: _messages.length,
+                    itemBuilder: (context, index) {
+                      final message = _messages[index];
+                      return _Bubble(
+                        message: message,
+                        l10n: l10n,
+                        onLongPress: () => _showActions(message, chat, l10n),
+                        onOpenMedia: services == null
+                            ? null
+                            : () async {
+                                final media = message.media;
+                                if (media == null) return;
+                                final bytes = await services.messenger.openAttachment(media);
+                                if (!context.mounted) return;
+                                final messenger = ScaffoldMessenger.of(context);
+                                messenger.showSnackBar(
+                                  SnackBar(content: Text('${media['name'] ?? ''} (${bytes.length} bytes)')),
+                                );
+                              },
+                      );
+                    },
+                  ),
+          ),
+          if (_replyTo != null)
+            Container(
+              color: theme.colorScheme.surfaceContainerHighest,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Row(
+                children: <Widget>[
+                  const Icon(Icons.reply, size: 16),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _messages.firstWhere((m) => m.id == _replyTo, orElse: () => _messages.last).body,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () => setState(() => _replyTo = null)),
+                ],
+              ),
+            ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: <Widget>[
+                  PopupMenuButton<Urgency>(
+                    tooltip: l10n.important,
+                    initialValue: _urgency,
+                    onSelected: (value) => setState(() => _urgency = value),
+                    itemBuilder: (context) => <PopupMenuEntry<Urgency>>[
+                      PopupMenuItem<Urgency>(value: Urgency.normal, child: Text(l10n.normal)),
+                      PopupMenuItem<Urgency>(value: Urgency.important, child: Text(l10n.important)),
+                      PopupMenuItem<Urgency>(value: Urgency.urgent, child: Text(l10n.urgent)),
+                    ],
+                    child: Icon(
+                      _urgency == Urgency.urgent
+                          ? Icons.priority_high
+                          : _urgency == Urgency.important
+                              ? Icons.label_important_outline
+                              : Icons.more_horiz,
+                      color: _urgency == Urgency.normal ? null : theme.colorScheme.primary,
+                    ),
+                  ),
+                  Expanded(
+                    child: TextField(
+                      controller: _input,
+                      onChanged: _onChanged,
+                      minLines: 1,
+                      maxLines: 5,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _send(),
+                      decoration: InputDecoration(hintText: l10n.messageHint),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    onPressed: _send,
+                    icon: const Icon(Icons.send),
+                    tooltip: l10n.send,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _pickDisappearing(Chat chat, L10n l10n) async {
+    final services = ref.read(appControllerProvider).services;
+    if (services == null) return;
+    const options = <int>[0, 3600, 86400, 604800];
+    final chosen = await showModalBottomSheet<int>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ListTile(title: Text(l10n.disappearing)),
+            for (final seconds in options)
+              ListTile(
+                title: Text(switch (seconds) {
+                  0 => l10n.off,
+                  3600 => '1 h',
+                  86400 => '24 h',
+                  _ => '7 d',
+                }),
+                trailing: chat.disappearingSeconds == seconds ? const Icon(Icons.check) : null,
+                onTap: () => Navigator.of(context).pop(seconds),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (chosen == null) return;
+    await services.db.updateChat(chat.id, <String, Object?>{'disappearing_seconds': chosen});
+    await _load();
+  }
+
+  Future<void> _showActions(Message message, Chat? chat, L10n l10n) async {
+    final services = ref.read(appControllerProvider).services;
+    if (services == null || chat == null) return;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ListTile(
+              title: Text(l10n.reply),
+              leading: const Icon(Icons.reply),
+              onTap: () => Navigator.of(context).pop('reply'),
+            ),
+            ListTile(
+              title: Text('👍 ❤️ 😂'),
+              leading: const Icon(Icons.emoji_emotions_outlined),
+              onTap: () => Navigator.of(context).pop('react:👍'),
+            ),
+            if (message.outgoing && message.kind == MessageKind.text)
+              ListTile(
+                title: Text(l10n.edit),
+                leading: const Icon(Icons.edit_outlined),
+                onTap: () => Navigator.of(context).pop('edit'),
+              ),
+            if (message.outgoing)
+              ListTile(
+                title: Text(l10n.deleteForEveryone),
+                leading: const Icon(Icons.delete_outline),
+                onTap: () => Navigator.of(context).pop('delete'),
+              ),
+            ListTile(
+              title: Text(message.starred ? l10n.unstar : l10n.star),
+              leading: const Icon(Icons.star_outline),
+              onTap: () => Navigator.of(context).pop('star'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (action == null) return;
+    if (action == 'reply') {
+      setState(() => _replyTo = message.id);
+    } else if (action.startsWith('react:')) {
+      await services.messenger.sendReaction(chat: chat, message: message, emoji: action.substring(6));
+    } else if (action == 'delete') {
+      await services.messenger.deleteMessage(chat: chat, message: message);
+    } else if (action == 'star') {
+      await services.db.toggleStar(message.id, !message.starred);
+    } else if (action == 'edit') {
+      if (!mounted) return;
+      final controller = TextEditingController(text: message.body);
+      final edited = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(l10n.edit),
+          content: TextField(controller: controller, autofocus: true),
+          actions: <Widget>[
+            TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(l10n.cancel)),
+            FilledButton(onPressed: () => Navigator.of(context).pop(controller.text), child: Text(l10n.save)),
+          ],
+        ),
+      );
+      if (edited != null && edited.trim().isNotEmpty) {
+        await services.messenger.editMessage(chat: chat, message: message, body: edited.trim());
+      }
+    }
+    await _load();
+  }
+}
+
+class _Bubble extends StatelessWidget {
+  const _Bubble({
+    required this.message,
+    required this.l10n,
+    required this.onLongPress,
+    this.onOpenMedia,
+  });
+
+  final Message message;
+  final L10n l10n;
+  final VoidCallback onLongPress;
+  final Future<void> Function()? onOpenMedia;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final mine = message.outgoing;
+    final bubbleColor = mine ? theme.colorScheme.primaryContainer : theme.colorScheme.surfaceContainerHighest;
+    final textColor = mine ? theme.colorScheme.onPrimaryContainer : theme.colorScheme.onSurface;
+    return Align(
+      alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+      child: Container(
+        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
+        margin: const EdgeInsets.symmetric(vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(color: bubbleColor, borderRadius: BorderRadius.circular(16)),
+        child: InkWell(
+          onLongPress: onLongPress,
+          onTap: message.media == null || onOpenMedia == null ? null : () => onOpenMedia!(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              if (message.deleted)
+                Text(l10n.deletedMessage, style: TextStyle(color: textColor, fontStyle: FontStyle.italic))
+              else ...<Widget>[
+                if (message.kind != MessageKind.text && message.media != null)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(
+                        switch (message.kind) {
+                          MessageKind.image => Icons.image_outlined,
+                          MessageKind.video => Icons.videocam_outlined,
+                          MessageKind.voice => Icons.mic_none,
+                          _ => Icons.insert_drive_file_outlined,
+                        },
+                        size: 18,
+                        color: textColor,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(child: Text(message.media!['name'] as String? ?? '', style: TextStyle(color: textColor))),
+                    ],
+                  ),
+                if (message.body.isNotEmpty)
+                  Text(message.body, style: TextStyle(color: textColor, fontSize: 16)),
+              ],
+              const SizedBox(height: 4),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  if (message.urgency != Urgency.normal)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 4),
+                      child: Icon(Icons.priority_high, size: 12, color: theme.colorScheme.error),
+                    ),
+                  Text(
+                    _clock(message.sentAt),
+                    style: theme.textTheme.labelSmall?.copyWith(color: textColor.withValues(alpha: 0.7)),
+                  ),
+                  if (message.editedAt != null)
+                    Text(' · ${l10n.edited}', style: theme.textTheme.labelSmall?.copyWith(color: textColor.withValues(alpha: 0.7))),
+                  if (mine) ...<Widget>[
+                    const SizedBox(width: 4),
+                    Icon(
+                      switch (message.status) {
+                        MessageStatus.pending => Icons.schedule,
+                        MessageStatus.sent => Icons.check,
+                        MessageStatus.delivered => Icons.done_all,
+                        MessageStatus.read => Icons.done_all,
+                        MessageStatus.failed => Icons.error_outline,
+                      },
+                      size: 14,
+                      color: message.status == MessageStatus.read
+                          ? theme.colorScheme.primary
+                          : textColor.withValues(alpha: 0.7),
+                    ),
+                  ],
+                ],
+              ),
+              if (message.reactions.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    message.reactions.entries
+                        .map((e) => '${e.key} ${e.value.length > 1 ? e.value.length : ''}'.trim())
+                        .join('  '),
+                    style: theme.textTheme.labelMedium,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _clock(DateTime? at) {
+    if (at == null) return '';
+    final local = at.toLocal();
+    return '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+  }
+}

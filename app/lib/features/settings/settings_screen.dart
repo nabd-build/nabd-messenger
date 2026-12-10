@@ -1,0 +1,300 @@
+// Settings: relay, language, theme, personas, security, backup, about.
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import '../../core/l10n/strings.dart';
+import '../../core/models/models.dart';
+import '../../core/state/app_controller.dart';
+import '../../core/sync/backup.dart';
+
+/// The settings screen.
+class SettingsScreen extends ConsumerStatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  final TextEditingController _relay = TextEditingController();
+  bool _relayBusy = false;
+  String? _relayMessage;
+  bool _relayOk = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final services = ref.read(appControllerProvider).services;
+    _relay.text = services?.relay.baseUrl ?? '';
+  }
+
+  @override
+  void dispose() {
+    _relay.dispose();
+    super.dispose();
+  }
+
+  Future<void> _testRelay(L10n l10n) async {
+    setState(() {
+      _relayBusy = true;
+      _relayMessage = null;
+    });
+    final ok = await ref.read(appControllerProvider.notifier).setRelay(_relay.text);
+    if (!mounted) return;
+    setState(() {
+      _relayBusy = false;
+      _relayOk = ok;
+      _relayMessage = ok ? l10n.relayOk : l10n.relayFail;
+    });
+  }
+
+  Future<void> _setPin(L10n l10n) async {
+    final controller = TextEditingController();
+    final pin = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.setPin),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          obscureText: true,
+          maxLength: 12,
+          autofocus: true,
+        ),
+        actions: <Widget>[
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(l10n.cancel)),
+          FilledButton(onPressed: () => Navigator.of(context).pop(controller.text), child: Text(l10n.save)),
+        ],
+      ),
+    );
+    if (pin == null || pin.length < 4) return;
+    await ref.read(appControllerProvider.notifier).enableLock(pin);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.done)));
+  }
+
+  Future<void> _exportBackup(L10n l10n) async {
+    final state = ref.read(appControllerProvider);
+    final services = state.services;
+    if (services == null) return;
+    final controller = TextEditingController();
+    final passphrase = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.backupExport),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'passphrase'),
+        ),
+        actions: <Widget>[
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(l10n.cancel)),
+          FilledButton(onPressed: () => Navigator.of(context).pop(controller.text), child: Text(l10n.save)),
+        ],
+      ),
+    );
+    if (passphrase == null || passphrase.length < 8) return;
+    final dir = await getApplicationDocumentsDirectory();
+    final stamp = DateTime.now().toUtc().toIso8601String().replaceAll(':', '-');
+    final path = p.join(dir.path, 'nabd-backup-$stamp.nabd');
+    final result = await BackupService(db: services.db, masterSeed: services.masterSeed)
+        .export(path: path, passphrase: passphrase);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('${result.path} (${result.byteSize} bytes)')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(appControllerProvider);
+    final l10n = L10n(state.locale.languageCode);
+    final services = state.services;
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n.settings)),
+      body: ListView(
+        children: <Widget>[
+          _Section(title: l10n.relayTitle, children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Text(l10n.relayBody, style: theme.textTheme.bodySmall),
+                  const SizedBox(height: 12),
+                  TextField(controller: _relay, decoration: InputDecoration(labelText: l10n.relayUrl)),
+                  const SizedBox(height: 8),
+                  FilledButton(
+                    onPressed: _relayBusy ? null : () => _testRelay(l10n),
+                    child: _relayBusy
+                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                        : Text(l10n.relaySave),
+                  ),
+                  if (_relayMessage != null) ...<Widget>[
+                    const SizedBox(height: 8),
+                    Text(
+                      _relayMessage!,
+                      style: TextStyle(color: _relayOk ? theme.colorScheme.primary : theme.colorScheme.error),
+                    ),
+                  ],
+                  if (state.relayLimits != null) ...<Widget>[
+                    const SizedBox(height: 12),
+                    Text(l10n.limitsTitle, style: theme.textTheme.titleSmall),
+                    Text(
+                      'TTL ${state.relayLimits!.envelopeTtl.inDays} d · '
+                      'envelope ${(state.relayLimits!.maxEnvelopeBytes / 1024).round()} KiB · '
+                      'blob ${(state.relayLimits!.maxBlobBytes / (1024 * 1024)).toStringAsFixed(0)} MiB · '
+                      '${state.relayLimits!.ratePerMinute}/min',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                ],
+              ),
+            ),
+          ]),
+          _Section(title: l10n.settingsLanguage, children: <Widget>[
+            for (final locale in L10n.supportedLocales)
+              ListTile(
+                title: Text(switch (locale.languageCode) {
+                  'ar' => 'العربية',
+                  'fr' => 'Français',
+                  _ => 'English',
+                }),
+                trailing: state.locale.languageCode == locale.languageCode ? const Icon(Icons.check) : null,
+                onTap: () => ref.read(appControllerProvider.notifier).setLocale(Locale(locale.languageCode)),
+              ),
+          ]),
+          _Section(title: l10n.settingsTheme, children: <Widget>[
+            for (final entry in <(ThemeMode, String)>[
+              (ThemeMode.system, l10n.themeSystem),
+              (ThemeMode.light, l10n.themeLight),
+              (ThemeMode.dark, l10n.themeDark),
+            ])
+              ListTile(
+                title: Text(entry.$2),
+                trailing: state.themeMode == entry.$1 ? const Icon(Icons.check) : null,
+                onTap: () => ref.read(appControllerProvider.notifier).setThemeMode(entry.$1),
+              ),
+          ]),
+          _Section(title: l10n.personas, children: <Widget>[
+            for (final Persona persona in state.personas)
+              ListTile(
+                leading: CircleAvatar(child: Text('${persona.index + 1}')),
+                title: Text(persona.name.isEmpty ? l10n.addPersona : persona.name),
+                trailing: persona.index == services?.persona.index ? const Icon(Icons.check) : null,
+                onTap: () => ref.read(appControllerProvider.notifier).switchPersona(persona.index),
+              ),
+            ListTile(
+              leading: const Icon(Icons.add),
+              title: Text(l10n.addPersona),
+              onTap: () async {
+                final controller = TextEditingController();
+                final name = await showDialog<String>(
+                  context: context,
+                  builder: (context) => AlertDialog(
+                    title: Text(l10n.addPersona),
+                    content: TextField(controller: controller, autofocus: true, decoration: InputDecoration(labelText: l10n.displayName)),
+                    actions: <Widget>[
+                      TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(l10n.cancel)),
+                      FilledButton(onPressed: () => Navigator.of(context).pop(controller.text), child: Text(l10n.save)),
+                    ],
+                  ),
+                );
+                if (name != null && name.trim().isNotEmpty) {
+                  await ref.read(appControllerProvider.notifier).addPersona(name.trim());
+                }
+              },
+            ),
+          ]),
+          _Section(title: l10n.security, children: <Widget>[
+            ListTile(
+              leading: const Icon(Icons.lock_outline),
+              title: Text(l10n.appLock),
+              subtitle: Text(l10n.appLockBody),
+              trailing: Switch(
+                value: state.lockEnabled,
+                onChanged: (value) async {
+                  if (value) {
+                    await _setPin(l10n);
+                  } else {
+                    await ref.read(appControllerProvider.notifier).disableLock();
+                  }
+                },
+              ),
+            ),
+          ]),
+          _Section(title: l10n.backup, children: <Widget>[
+            ListTile(
+              leading: const Icon(Icons.save_alt),
+              title: Text(l10n.backupExport),
+              subtitle: Text(l10n.backupBody),
+              onTap: () => _exportBackup(l10n),
+            ),
+          ]),
+          _Section(title: l10n.about, children: <Widget>[
+            ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: Text(l10n.openSource),
+              subtitle: Text('${l10n.version} 0.1.0 · Apache-2.0'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_forever, color: Colors.red),
+              title: const Text('Wipe this device'),
+              onTap: () async {
+                final confirmed = await showDialog<bool>(
+                  context: context,
+                  builder: (context) => AlertDialog(
+                    title: const Text('Wipe this device?'),
+                    content: const Text('The identity and every message on this phone are destroyed. '
+                        'Without your twelve words this cannot be undone.'),
+                    actions: <Widget>[
+                      TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(l10n.cancel)),
+                      FilledButton(onPressed: () => Navigator.of(context).pop(true), child: Text(l10n.delete)),
+                    ],
+                  ),
+                );
+                if (confirmed == true) {
+                  await ref.read(appControllerProvider.notifier).wipe();
+                }
+              },
+            ),
+          ]),
+          const SizedBox(height: 24),
+        ],
+      ),
+    );
+  }
+}
+
+class _Section extends StatelessWidget {
+  const _Section({required this.title, required this.children});
+
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+          child: Text(
+            title,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  color: Theme.of(context).colorScheme.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
+        ),
+        ...children,
+        const Divider(),
+      ],
+    );
+  }
+}

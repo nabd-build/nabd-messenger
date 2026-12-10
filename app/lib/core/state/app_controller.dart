@@ -1,0 +1,442 @@
+// One controller for the whole app: startup, identity, persona switching and the
+// data the screens read. Riverpod owns the lifetime; the controller owns the
+// state machine.
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import '../crypto/bytes.dart';
+import '../crypto/keys.dart';
+import '../crypto/kdf.dart';
+import '../crypto/mnemonic.dart';
+import '../db/database.dart';
+import '../models/models.dart';
+import '../net/relay_client.dart';
+import '../sync/messenger.dart';
+import '../sync/session_manager.dart';
+import 'services.dart';
+
+/// Where the app is in its own lifecycle.
+enum AppStatus {
+  /// Reading secure storage and opening the database.
+  starting,
+
+  /// No identity on this device yet.
+  onboarding,
+
+  /// An identity exists but the app lock is closed.
+  locked,
+
+  /// Ready to use.
+  ready,
+
+  /// Startup failed; [AppState.error] says why.
+  failed,
+}
+
+/// The whole app state the UI renders from.
+class AppState {
+  const AppState({
+    this.status = AppStatus.starting,
+    this.services,
+    this.chats = const <Chat>[],
+    this.contacts = const <Contact>[],
+    this.requests = const <Contact>[],
+    this.personas = const <Persona>[],
+    this.error,
+    this.relayReachable = false,
+    this.relayLimits,
+    this.locale = const Locale('ar'),
+    this.themeMode = ThemeMode.system,
+    this.lockEnabled = false,
+  });
+
+  final AppStatus status;
+  final Services? services;
+  final List<Chat> chats;
+  final List<Contact> contacts;
+  final List<Contact> requests;
+  final List<Persona> personas;
+  final String? error;
+  final bool relayReachable;
+  final RelayLimits? relayLimits;
+  final Locale locale;
+  final ThemeMode themeMode;
+  final bool lockEnabled;
+
+  AppState copyWith({
+    AppStatus? status,
+    Services? services,
+    List<Chat>? chats,
+    List<Contact>? contacts,
+    List<Contact>? requests,
+    List<Persona>? personas,
+    String? error,
+    bool? relayReachable,
+    RelayLimits? relayLimits,
+    Locale? locale,
+    ThemeMode? themeMode,
+    bool? lockEnabled,
+    bool clearError = false,
+  }) =>
+      AppState(
+        status: status ?? this.status,
+        services: services ?? this.services,
+        chats: chats ?? this.chats,
+        contacts: contacts ?? this.contacts,
+        requests: requests ?? this.requests,
+        personas: personas ?? this.personas,
+        error: clearError ? null : (error ?? this.error),
+        relayReachable: relayReachable ?? this.relayReachable,
+        relayLimits: relayLimits ?? this.relayLimits,
+        locale: locale ?? this.locale,
+        themeMode: themeMode ?? this.themeMode,
+        lockEnabled: lockEnabled ?? this.lockEnabled,
+      );
+}
+
+/// The app controller provider.
+final appControllerProvider = NotifierProvider<AppController, AppState>(AppController.new);
+
+/// The default relay. A user can change it at any time; it is only a default.
+const String defaultRelayUrl = 'https://relay.nabd.chat';
+
+/// The app controller.
+class AppController extends Notifier<AppState> {
+  static const FlutterSecureStorage _secure = FlutterSecureStorage();
+  static const String _seedKey = 'nabd.master_seed';
+  static const String _pinKey = 'nabd.pin_hash';
+  static const String _localeKey = 'nabd.locale';
+  static const String _themeKey = 'nabd.theme';
+  static const String _relayKey = 'nabd.relay_url';
+  static const String _lockKey = 'nabd.lock_enabled';
+
+  StreamSubscription<MessengerEvent>? _events;
+  Timer? _pollTimer;
+
+  @override
+  AppState build() {
+    ref.onDispose(() {
+      _events?.cancel();
+      _pollTimer?.cancel();
+    });
+    return const AppState();
+  }
+
+  /// Reads stored settings and brings the app up.
+  Future<void> bootstrap() async {
+    try {
+      final localeCode = await _secure.read(key: _localeKey) ?? 'ar';
+      final themeCode = await _secure.read(key: _themeKey) ?? 'system';
+      final locale = Locale(localeCode);
+      final themeMode = switch (themeCode) {
+        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
+        _ => ThemeMode.system,
+      };
+      final seedB64 = await _secure.read(key: _seedKey);
+      if (seedB64 == null) {
+        state = state.copyWith(status: AppStatus.onboarding, locale: locale, themeMode: themeMode);
+        return;
+      }
+      final lockEnabled = (await _secure.read(key: _lockKey)) == 'true';
+      final services = await _buildServices(b64uDecode(seedB64), locale, themeMode);
+      state = state.copyWith(
+        status: lockEnabled ? AppStatus.locked : AppStatus.ready,
+        services: services,
+        locale: locale,
+        themeMode: themeMode,
+        lockEnabled: lockEnabled,
+      );
+      if (!lockEnabled) {
+        await _afterUnlock();
+      }
+    } on Object catch (e) {
+      state = state.copyWith(status: AppStatus.failed, error: '$e');
+    }
+  }
+
+  /// Creates a brand-new identity and returns the twelve words to show once.
+  Future<List<String>> createIdentity({required String name}) async {
+    final seed = generateMasterSeed();
+    await _secure.write(key: _seedKey, value: b64u(seed));
+    final services = await _buildServices(seed, state.locale, state.themeMode);
+    await services.db.upsertPersona(Persona(
+      index: 0,
+      name: name,
+      createdAt: DateTime.now(),
+      relayUrl: services.relay.baseUrl,
+      active: true,
+    ));
+    state = state.copyWith(status: AppStatus.ready, services: services, clearError: true);
+    await _afterUnlock();
+    return entropyToMnemonic(seed);
+  }
+
+  /// Restores an identity from its twelve words.
+  Future<void> restoreIdentity({required List<String> words, required String name}) async {
+    final seed = mnemonicToEntropy(words);
+    await _secure.write(key: _seedKey, value: b64u(seed));
+    final services = await _buildServices(seed, state.locale, state.themeMode);
+    final existing = await services.db.personas();
+    if (existing.isEmpty) {
+      await services.db.upsertPersona(Persona(
+        index: 0,
+        name: name,
+        createdAt: DateTime.now(),
+        relayUrl: services.relay.baseUrl,
+        active: true,
+      ));
+    }
+    state = state.copyWith(status: AppStatus.ready, services: services, clearError: true);
+    await _afterUnlock();
+  }
+
+  /// Opens the app when a lock is set.
+  Future<bool> unlock(String pin) async {
+    final stored = await _secure.read(key: _pinKey);
+    if (stored == null) {
+      state = state.copyWith(status: AppStatus.ready);
+      await _afterUnlock();
+      return true;
+    }
+    final candidate = _hashPin(pin, await _secure.read(key: 'nabd.pin_salt') ?? '');
+    if (candidate != stored) return false;
+    state = state.copyWith(status: AppStatus.ready, clearError: true);
+    await _afterUnlock();
+    return true;
+  }
+
+  /// Turns the app lock on with [pin].
+  Future<void> enableLock(String pin) async {
+    final salt = b64u(randomBytes(16));
+    await _secure.write(key: 'nabd.pin_salt', value: salt);
+    await _secure.write(key: _pinKey, value: _hashPin(pin, salt));
+    await _secure.write(key: _lockKey, value: 'true');
+    state = state.copyWith(lockEnabled: true);
+  }
+
+  /// Turns the app lock off.
+  Future<void> disableLock() async {
+    await _secure.delete(key: _pinKey);
+    await _secure.write(key: _lockKey, value: 'false');
+    state = state.copyWith(lockEnabled: false);
+  }
+
+  String _hashPin(String pin, String saltB64) =>
+      b64u(deriveLabeled(utf8Bytes('$saltB64:$pin'), 'pin-check', 32));
+
+  Future<Services> _buildServices(Uint8List seed, Locale locale, ThemeMode themeMode) async {
+    final dir = await getApplicationSupportDirectory();
+    final dbKey = b64u(deriveLabeled(seed, 'database-key', 32));
+    final db = await NabdDatabase.open(
+      path: p.join(dir.path, 'nabd.db'),
+      password: dbKey,
+    );
+    var personas = await db.personas();
+    var active = await db.activePersona();
+    if (personas.isEmpty) {
+      active = Persona(index: 0, name: '', createdAt: DateTime.now(), active: true);
+      await db.upsertPersona(active);
+      personas = await db.personas();
+    }
+    final persona = active ?? personas.first;
+    final keys = await PersonaKeys.derive(seed, persona.index);
+    final relayUrl = await _secure.read(key: _relayKey) ?? (persona.relayUrl.isEmpty ? defaultRelayUrl : persona.relayUrl);
+    final relay = RelayClient(baseUrl: normalizeRelayUrl(relayUrl));
+    final sessions = SessionManager(db: db, personaIndex: persona.index, keys: keys);
+    final messenger = MessengerService(
+      db: db,
+      relay: relay,
+      sessions: sessions,
+      personaIndex: persona.index,
+      selfIdentity: keys.identity,
+    );
+    return Services(
+      db: db,
+      masterSeed: seed,
+      keys: keys,
+      persona: persona,
+      relay: relay,
+      sessions: sessions,
+      messenger: messenger,
+      locale: locale,
+      themeMode: themeMode,
+    );
+  }
+
+  /// Runs once the user can see the app: connect, sync, start polling.
+  Future<void> _afterUnlock() async {
+    final services = state.services;
+    if (services == null) return;
+    await refresh();
+    unawaited(_connect(services));
+  }
+
+  Future<void> _connect(Services services) async {
+    try {
+      await services.relay.authenticate(services.keys.signing);
+      final limits = await services.relay.limits();
+      await services.sessions.publishBundle(services.relay);
+      state = state.copyWith(relayReachable: true, relayLimits: limits, clearError: true);
+      _events?.cancel();
+      _events = services.messenger.events.listen((event) {
+        switch (event) {
+          case MessageEvent():
+          case ChatEvent():
+            unawaited(refresh());
+          case MessengerError(:final message):
+            state = state.copyWith(error: message);
+          case TypingEvent():
+          case CallEvent():
+            break;
+        }
+      });
+      _pollTimer?.cancel();
+      _pollTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+        unawaited(services.messenger.pollOnce());
+      });
+      await services.messenger.pollOnce();
+      await services.messenger.flushOutbox();
+    } on RelayException catch (e) {
+      state = state.copyWith(relayReachable: false, error: e.message);
+    } on Object catch (e) {
+      state = state.copyWith(relayReachable: false, error: '$e');
+    }
+  }
+
+  /// Reloads the lists the UI shows.
+  Future<void> refresh() async {
+    final services = state.services;
+    if (services == null) return;
+    final personaIndex = services.persona.index;
+    final chats = await services.db.chats(personaIndex: personaIndex);
+    final contacts = await services.db.contacts(personaIndex: personaIndex);
+    final requests = await services.db.contacts(personaIndex: personaIndex, includeRequests: true)
+      ..removeWhere((c) => !c.requestPending);
+    final personas = await services.db.personas();
+    state = state.copyWith(
+      chats: chats,
+      contacts: contacts,
+      requests: requests,
+      personas: personas,
+    );
+  }
+
+  /// Switches to another persona, rebuilding the crypto context.
+  Future<void> switchPersona(int index) async {
+    final services = state.services;
+    if (services == null) return;
+    await services.db.setActivePersona(index);
+    final personas = await services.db.personas();
+    final persona = personas.firstWhere((p) => p.index == index);
+    final keys = await PersonaKeys.derive(services.masterSeed, index);
+    final relay = RelayClient(baseUrl: normalizeRelayUrl(persona.relayUrl.isEmpty ? defaultRelayUrl : persona.relayUrl));
+    final sessions = SessionManager(db: services.db, personaIndex: index, keys: keys);
+    final messenger = MessengerService(
+      db: services.db,
+      relay: relay,
+      sessions: sessions,
+      personaIndex: index,
+      selfIdentity: keys.identity,
+    );
+    await services.messenger.dispose();
+    services.relay.close();
+    final updated = Services(
+      db: services.db,
+      masterSeed: services.masterSeed,
+      keys: keys,
+      persona: persona,
+      relay: relay,
+      sessions: sessions,
+      messenger: messenger,
+      locale: services.locale,
+      themeMode: services.themeMode,
+    );
+    state = state.copyWith(services: updated);
+    await refresh();
+    unawaited(_connect(updated));
+  }
+
+  /// Adds a persona and switches to it.
+  Future<void> addPersona(String name) async {
+    final services = state.services;
+    if (services == null) return;
+    final personas = await services.db.personas();
+    final index = personas.isEmpty ? 0 : personas.map((p) => p.index).reduce((a, b) => a > b ? a : b) + 1;
+    await services.db.upsertPersona(Persona(index: index, name: name, createdAt: DateTime.now()));
+    await switchPersona(index);
+  }
+
+  /// Changes the relay used by the active persona, and tests it.
+  Future<bool> setRelay(String url) async {
+    final services = state.services;
+    if (services == null) return false;
+    final normalized = normalizeRelayUrl(url);
+    final probe = RelayClient(baseUrl: normalized);
+    final ok = await probe.healthy();
+    probe.close();
+    if (!ok) {
+      state = state.copyWith(relayReachable: false);
+      return false;
+    }
+    await _secure.write(key: _relayKey, value: normalized);
+    await services.db.upsertPersona(services.persona.copyWith(relayUrl: normalized));
+    final relay = RelayClient(baseUrl: normalized);
+    final messenger = MessengerService(
+      db: services.db,
+      relay: relay,
+      sessions: services.sessions,
+      personaIndex: services.persona.index,
+      selfIdentity: services.identity,
+    );
+    await services.messenger.dispose();
+    services.relay.close();
+    final updated = Services(
+      db: services.db,
+      masterSeed: services.masterSeed,
+      keys: services.keys,
+      persona: services.persona.copyWith(relayUrl: normalized),
+      relay: relay,
+      sessions: services.sessions,
+      messenger: messenger,
+      locale: services.locale,
+      themeMode: services.themeMode,
+    );
+    state = state.copyWith(services: updated);
+    unawaited(_connect(updated));
+    return true;
+  }
+
+  /// Sets the display language.
+  Future<void> setLocale(Locale locale) async {
+    await _secure.write(key: _localeKey, value: locale.languageCode);
+    state = state.copyWith(locale: locale, services: state.services?.copyWith(locale: locale));
+  }
+
+  /// Sets the theme preference.
+  Future<void> setThemeMode(ThemeMode mode) async {
+    final code = switch (mode) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      ThemeMode.system => 'system',
+    };
+    await _secure.write(key: _themeKey, value: code);
+    state = state.copyWith(themeMode: mode, services: state.services?.copyWith(themeMode: mode));
+  }
+
+  /// Wipes this device's identity and database. Irreversible by design.
+  Future<void> wipe() async {
+    final services = state.services;
+    await services?.messenger.dispose();
+    services?.relay.close();
+    await services?.db.close();
+    await _secure.deleteAll();
+    state = const AppState(status: AppStatus.onboarding);
+  }
+}
