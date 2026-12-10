@@ -37,7 +37,8 @@ encrypted on the device before it leaves.
 | Calls (WebRTC) | **Not done** | needs `flutter_webrtc`; issue #8 |
 | Status, capsules, check-in, memory lane, mesh, voice notes, tone guard, duress PIN | **Not done** (some have storage + payload support only) | see `docs/NEXT_STEPS.md` |
 
-The Android APK is built by GitHub Actions from this repository; it is
+The Android APK is built from this repository (see `docs/BUILD.md`, including
+the recipe for a 2 GB machine); it is
 debug-signed unless a keystore secret is configured (`docs/BUILD.md`).
 
 ## Trying it with someone else

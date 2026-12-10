@@ -53,3 +53,38 @@ flutter build apk --release
 `flutter build ios --release --no-codesign` runs on a macOS runner and uploads an
 unsigned `Runner.app`. Installing it needs your own signing identity and a
 sideloading tool; there is no App Store build.
+
+## Building on a small machine (about 2 GB of RAM)
+
+A normal `flutter build apk --release` needs more memory than a 2 GB box has: the
+Dart frontend server peaks near 1.2 GB and the Gradle JVM needs several hundred
+megabytes, and running them at the same time gets one of them killed by the
+kernel OOM killer. The build can still be produced by compiling Dart first, on
+its own, and then letting Gradle package the result.
+
+```bash
+# 1. AOT-compile Dart alone. This is the memory-heavy step, so nothing else runs.
+flutter assemble --no-version-check --quiet \
+  --output=build/app/intermediates/flutter/release \
+  -dTargetFile=lib/main.dart -dTargetPlatform=android -dBuildMode=release \
+  -dTreeShakeIcons=true -dAndroidArchs=arm64 \
+  android_aot_bundle_release_android-arm64
+
+# 2. Hand the output to Gradle as ordinary source assets. Both paths are in
+#    .gitignore; they are build output, never sources.
+mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/assets
+cp build/app/intermediates/flutter/release/arm64-v8a/app.so \
+   android/app/src/main/jniLibs/arm64-v8a/libapp.so
+cp -r build/app/intermediates/flutter/release/flutter_assets \
+   android/app/src/main/assets/flutter_assets
+
+# 3. Package without the Dart step, with R8 off to save memory.
+#    cmake;3.22.1 from sdkmanager has to be on PATH: one plugin has native code.
+NABD_MINIFY=false ./gradlew :app:assembleRelease \
+  -x :app:compileFlutterBuildRelease -Ptarget-platform=android-arm64
+```
+
+The APK lands in `app/build/app/outputs/flutter-apk/app-release.apk`. Without a
+keystore it is signed with the debug key, so it installs and runs but cannot be
+published to a store. Set `NABD_MINIFY=true` (the default) on a machine with
+enough memory to get the shrunk build.

@@ -38,3 +38,8 @@ server/coverage.out
 *.key
 .env
 secrets/
+
+# Local build inputs for the low-memory build recipe in docs/BUILD.md. These are
+# copies of `flutter assemble` output, never sources.
+app/android/app/src/main/assets/flutter_assets/
+app/android/app/src/main/jniLibs/
