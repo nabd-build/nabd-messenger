@@ -56,8 +56,12 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // R8 and resource shrinking need more memory than a 2 GB machine
+            // has. CI keeps them on; a build on a small machine can pass
+            // NABD_MINIFY=false and get the same code without the shrinking.
+            val minify = System.getenv("NABD_MINIFY") != "false"
+            isMinifyEnabled = minify
+            isShrinkResources = minify
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

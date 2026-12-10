@@ -34,7 +34,7 @@ class NabdNotifier {
       ),
     );
     try {
-      _ready = await _plugin.initialize(settings: settings) ?? false;
+      _ready = await _plugin.initialize(settings) ?? false;
     } on Object {
       _ready = false;
     }
@@ -88,12 +88,7 @@ class NabdNotifier {
       iOS: DarwinNotificationDetails(),
     );
     try {
-      await _plugin.show(
-        id: _next++,
-        title: l10n.appName,
-        body: l10n.newMessage,
-        notificationDetails: details,
-      );
+      await _plugin.show(_next++, l10n.appName, l10n.newMessage, details);
     } on Object {
       return false;
     }
