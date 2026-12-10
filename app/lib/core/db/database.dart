@@ -206,14 +206,29 @@ class NabdDatabase {
   }
 
   /// Opens an unencrypted in-memory database. Used by tests only.
-  static Future<NabdDatabase> openInMemory() async {
-    final database = await openDatabase(
-      inMemoryDatabasePath,
-      version: nabdSchemaVersion,
-      onCreate: (db, version) async {
-        await _createSchema(db);
-      },
-    );
+  ///
+  /// [factory] lets a test on the Dart VM pass `databaseFactoryFfi` from
+  /// `sqflite_common_ffi`, because the SQLCipher plugin's own factory needs a
+  /// device. The app never passes it, so the plugin stays the only path in
+  /// production.
+  static Future<NabdDatabase> openInMemory({DatabaseFactory? factory}) async {
+    final database = factory == null
+        ? await openDatabase(
+            inMemoryDatabasePath,
+            version: nabdSchemaVersion,
+            onCreate: (db, version) async {
+              await _createSchema(db);
+            },
+          )
+        : await factory.openDatabase(
+            inMemoryDatabasePath,
+            options: OpenDatabaseOptions(
+              version: nabdSchemaVersion,
+              onCreate: (db, version) async {
+                await _createSchema(db);
+              },
+            ),
+          );
     return NabdDatabase._(database);
   }
 
@@ -379,12 +394,19 @@ class NabdDatabase {
       <String, Object?>{'message_id': message.id, 'body': message.body},
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    // Writing your own message clears the badge. An incoming message must
+    // leave the count alone: it is incremented below. Passing null here used to
+    // set the column to NULL and break the NOT NULL constraint, so every
+    // incoming message failed to store.
+    final chatUpdate = <String, Object?>{
+      'last_message_at': (message.sentAt ?? DateTime.now()).millisecondsSinceEpoch,
+    };
+    if (message.outgoing) {
+      chatUpdate['unread'] = 0;
+    }
     await db.update(
       'chats',
-      <String, Object?>{
-        'last_message_at': (message.sentAt ?? DateTime.now()).millisecondsSinceEpoch,
-        'unread': message.outgoing ? 0 : null,
-      },
+      chatUpdate,
       where: 'id = ?',
       whereArgs: <Object?>[message.chatId],
     );

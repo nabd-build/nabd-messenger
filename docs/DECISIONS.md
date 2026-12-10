@@ -102,3 +102,15 @@ Every choice made without asking the user, and why. Newest last.
     build, and `bitbucket-pipelines.yml` (50 free Linux minutes a month, no card)
     for an Android APK if GitLab stays blocked. Neither account exists: creating
     an account on a new host is the owner's call, so the files wait for it.
+29. **An engine test now covers sending and receiving, not just the crypto.**
+    `app/test/messenger/engine_test.dart` builds two real `MessengerService`
+    instances on real (in-memory, FFI) databases, talks to a real relay, types a
+    message into a chat and asserts it lands on the other device. To make that
+    possible on the Dart VM, `NabdDatabase.openInMemory` takes an optional
+    `DatabaseFactory`; the app never passes one, so production still goes through
+    the SQLCipher plugin.
+30. **`insertMessage` no longer writes NULL into `chats.unread`.** It used to
+    pass `unread: message.outgoing ? 0 : null`, which violated the NOT NULL
+    constraint on every incoming message: receiving a message failed to store at
+    all. The column is only touched for outgoing messages, and the increment for
+    incoming ones follows.
