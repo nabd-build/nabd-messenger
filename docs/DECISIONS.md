@@ -55,3 +55,25 @@ Every choice made without asking the user, and why. Newest last.
     worked between two identities.
 18. **The relay never parses content.** Envelopes and blobs are opaque bytes;
     limits live in the relay's configuration, not in the app.
+
+## Hosting
+
+19. **GitLab is the home of the project**, at
+    https://gitlab.com/nabd2/nabd-messenger. The name `nabd` was already taken
+    as a group namespace, so the group is `nabd2`. The project and the group are
+    both public.
+20. **The GitHub Actions workflows under `.github/` are kept for reference but
+    are not the pipeline that runs.** `.gitlab-ci.yml` is. It carries the same
+    jobs: Go format/vet/test with the race detector, Flutter analyze and tests,
+    and the end-to-end test against a real relay process.
+21. **The APK job in GitLab CI is manual**, or runs on a `v*` tag, so ordinary
+    pushes do not spend CI minutes building APKs. It is debug-signed with a
+    throwaway key generated inside the job, exactly like the GitHub release job
+    was.
+22. **The Docker image job and the unsigned iOS job are not ported yet.** Both
+    need more than the free shared runners give (a Docker daemon in the job, and
+    macOS). They are listed as next steps in the README rather than half-built.
+23. **The Go module path stays `github.com/azdinfahd75-create/nabd-messenger/server`.**
+    It is a module identifier, not a fetch URL, and rewriting it would touch
+    every import in the relay for no functional gain. The relay is built from
+    source in the repository.

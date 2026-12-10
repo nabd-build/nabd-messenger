@@ -8,8 +8,8 @@
 > **الحالة: 0.1.0، نسخة أولى.** المرحلتان 0 و1 مبنيتان ومُختبرتان، وبقية المراحل
 > مبنية جزئياً. جدول الميزات في `docs/FEATURES.md` يقول حالة كل ميزة بصدق.
 
-- المستودع: https://github.com/azdinfahd75-create/nabd-messenger
-- الإصدارات (APK): https://github.com/azdinfahd75-create/nabd-messenger/releases
+- المستودع: https://gitlab.com/nabd2/nabd-messenger
+- الإصدارات (APK): https://gitlab.com/nabd2/nabd-messenger/-/releases
 - الرخصة: Apache-2.0
 
 ## ما يعمل الآن
@@ -27,7 +27,7 @@
 ## خمس أوامر للتشغيل محلياً
 
 ```bash
-git clone https://github.com/azdinfahd75-create/nabd-messenger && cd nabd-messenger
+git clone https://gitlab.com/nabd2/nabd-messenger && cd nabd-messenger
 cd server && go test ./... && go run ./cmd/nabd-relay
 cd ../app && flutter pub get && flutter test && flutter run
 ```

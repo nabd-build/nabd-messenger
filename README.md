@@ -9,8 +9,8 @@ encrypted on the device before it leaves.
 > tested; later phases are partly built. The feature table below is the honest
 > state of each item. Nothing is marked Working unless a test or a run proves it.
 
-- Repository: https://github.com/azdinfahd75-create/nabd-messenger
-- Releases (APKs): https://github.com/azdinfahd75-create/nabd-messenger/releases
+- Repository: https://gitlab.com/nabd2/nabd-messenger
+- Releases (APKs): https://gitlab.com/nabd2/nabd-messenger/-/releases
 - License: Apache-2.0
 
 ## What works today
@@ -57,7 +57,7 @@ a working service.
 ## Five commands to run it locally
 
 ```bash
-git clone https://github.com/azdinfahd75-create/nabd-messenger && cd nabd-messenger
+git clone https://gitlab.com/nabd2/nabd-messenger && cd nabd-messenger
 cd server && go test ./... && go run ./cmd/nabd-relay          # relay on :8080
 cd ../app && flutter pub get && flutter test && flutter run    # client
 ```

@@ -1,0 +1,104 @@
+# GitLab CI for Nabd.
+#
+# The GitHub Actions workflows under .github/ are kept for reference; this file
+# is the pipeline that actually runs. It carries the same checks: Go format, vet
+# and tests with the race detector, Flutter analyze and tests, and the client's
+# end-to-end test against a real relay process.
+#
+# The APK job is manual (or runs on a v* tag) so ordinary pushes stay cheap.
+
+stages:
+  - test
+  - build
+
+default:
+  interruptible: true
+
+.flutter:
+  image: ghcr.io/cirruslabs/flutter:stable
+  before_script:
+    - flutter --version
+
+server:
+  stage: test
+  image: golang:1.26
+  variables:
+    GOCACHE: $CI_PROJECT_DIR/.gocache
+    GOPATH: $CI_PROJECT_DIR/.gopath
+  script:
+    - cd server
+    - test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+    - go vet ./...
+    - go test -race -count=1 ./...
+    - go build -o "$CI_PROJECT_DIR/server/nabd-relay" ./cmd/nabd-relay
+  artifacts:
+    paths:
+      - server/nabd-relay
+    expire_in: 1 day
+  cache:
+    key: go-$CI_COMMIT_REF_SLUG
+    paths:
+      - .gocache
+      - .gopath/pkg/mod
+
+app:
+  stage: test
+  extends: .flutter
+  script:
+    - cd app
+    - flutter pub get
+    - flutter analyze --fatal-infos
+    - flutter test --coverage
+  artifacts:
+    when: always
+    paths:
+      - app/coverage/lcov.info
+    expire_in: 1 week
+  cache:
+    key: dart-$CI_COMMIT_REF_SLUG
+    paths:
+      - app/.dart_tool
+
+integration:
+  stage: test
+  extends: .flutter
+  needs: [server]
+  script:
+    - chmod +x server/nabd-relay
+    - |
+      NABD_ADDR=127.0.0.1:8089 NABD_DB=/tmp/nabd-test.db \
+        NABD_RATE_PER_MINUTE=0 NABD_AUTH_RATE_PER_MINUTE=0 \
+        ./server/nabd-relay &
+      for i in $(seq 1 30); do
+        curl -sf http://127.0.0.1:8089/v1/healthz && break
+        sleep 1
+      done
+    - cd app
+    - flutter pub get
+    - flutter test test/integration --dart-define=NABD_TEST_RELAY=http://127.0.0.1:8089
+
+apk:
+  stage: build
+  extends: .flutter
+  needs: []
+  rules:
+    - if: $CI_COMMIT_TAG
+    - when: manual
+      allow_failure: true
+  script:
+    - cd app
+    - flutter pub get
+    # No store keystore is configured, so the build is debug-signed with a
+    # throwaway key generated here. See docs/DECISIONS.md.
+    - keytool -genkeypair -v -keystore "$CI_PROJECT_DIR/nabd-debug.jks" -storepass android -keypass android -alias nabd -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Nabd Debug,O=Nabd,C=MA"
+    - export NABD_KEYSTORE_PATH="$CI_PROJECT_DIR/nabd-debug.jks" NABD_KEYSTORE_PASSWORD=android NABD_KEY_ALIAS=nabd NABD_KEY_PASSWORD=android
+    - flutter build apk --release --split-per-abi
+    - flutter build apk --release
+    - mkdir -p "$CI_PROJECT_DIR/dist"
+    - cp build/app/outputs/flutter-apk/app-*-release.apk "$CI_PROJECT_DIR/dist/" || true
+    - cp build/app/outputs/flutter-apk/app-release.apk "$CI_PROJECT_DIR/dist/nabd-universal.apk" || true
+    - ls -l "$CI_PROJECT_DIR/dist"
+  artifacts:
+    paths:
+      - dist/*.apk
+    expire_in: 1 month
