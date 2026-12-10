@@ -6,6 +6,8 @@ import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'startup_log.dart';
+
 /// Records startup failures and renders them.
 class CrashReporter {
   CrashReporter._();
@@ -29,6 +31,7 @@ class CrashReporter {
   /// Writes [error] and [stack] to a file in the app's cache directory.
   static void record(String where, Object error, StackTrace stack) {
     debugPrint('NABD startup error ($where): $error\n$stack');
+    StartupLog.line('error in $where: $error');
     try {
       final file = File('${Directory.systemTemp.path}/nabd_startup_error.txt');
       file.writeAsStringSync('$where\n$error\n$stack\n', flush: true);

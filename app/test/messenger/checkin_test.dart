@@ -86,7 +86,7 @@ void main() {
 
     final row = await alice.db.checkin(id);
     expect(row?['released_at'], isNotNull);
-  });
+  }, skip: hasRelay ? false : 'set NABD_TEST_RELAY to run this against a live relay');
 
   test('a confirmed check-in never releases, even after its deadline', () async {
     final alice = await _device('Alice');
@@ -116,7 +116,7 @@ void main() {
     expect(await alice.checkin.releaseDue(), 0);
     expect(await bob.messenger.pollOnce(), 0, reason: 'a confirmed check-in stays silent');
     expect(await alice.checkin.active(), isEmpty);
-  });
+  }, skip: hasRelay ? false : 'set NABD_TEST_RELAY to run this against a live relay');
 
   test('a check-in with time left is not released early', () async {
     final alice = await _device('Alice');
@@ -146,7 +146,7 @@ void main() {
     // The deadline arrives.
     expect(await alice.checkin.releaseDue(now: DateTime.now().add(const Duration(hours: 2))), 1);
     expect(await bob.messenger.pollOnce(), 1);
-  });
+  }, skip: hasRelay ? false : 'set NABD_TEST_RELAY to run this against a live relay');
 
   test('the release line reads the same in Arabic', () {
     final body = releaseBody(

@@ -85,7 +85,7 @@ void main() {
     // A place-locked capsule has no time yet and stays closed.
     expect(capsuleLocked(<String, Object?>{'unlock_at': null}), isTrue);
     expect(capsuleLockLabel(<String, Object?>{'unlock_at': null}, const L10n('en')), 'Locked');
-  });
+  }, skip: hasRelay ? false : 'set NABD_TEST_RELAY to run this against a live relay');
 
   test('a capsule cannot be sent into a group yet', () async {
     final alice = await _device();
@@ -111,5 +111,5 @@ void main() {
       () => alice.messenger.sendCapsule(chat: group, body: 'hi', unlockAt: DateTime.now()),
       throwsA(isA<StateError>()),
     );
-  });
+  }, skip: hasRelay ? false : 'set NABD_TEST_RELAY to run this against a live relay');
 }
