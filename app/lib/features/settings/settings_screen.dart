@@ -8,6 +8,7 @@ import '../../core/l10n/strings.dart';
 import '../../core/models/models.dart';
 import '../../core/state/app_controller.dart';
 import '../../core/sync/backup.dart';
+import '../memory/memory_lane_screen.dart';
 
 /// The settings screen.
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -229,6 +230,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ]),
           _Section(title: l10n.backup, children: <Widget>[
+            ListTile(
+              leading: const Icon(Icons.auto_stories_outlined),
+              title: Text(l10n.memoryLane),
+              subtitle: Text(l10n.onThisDay),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const MemoryLaneScreen()),
+              ),
+            ),
             ListTile(
               leading: const Icon(Icons.save_alt),
               title: Text(l10n.backupExport),

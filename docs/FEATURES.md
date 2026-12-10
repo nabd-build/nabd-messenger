@@ -22,6 +22,7 @@ works. **Not done** = not implemented; tracked in an issue.
 | Polls, stickers | Not done | |
 | Status (24 h) | Not done | table exists, no UI |
 | 1:1 voice/video calls | Not done | issue #8 (needs `flutter_webrtc`) |
+| Search across conversations | Working below the UI | FTS5 prefix search over this persona only, tested in `test/db/search_test.dart`; the screen has not run on a device |
 | Mute / archive / pin / star | Partial | columns and star action exist; mute/pin UI is minimal |
 | Disappearing messages | Partial | The expiry column and purge are proven in `features_test.dart`; the per-chat timer has no UI to set it yet |
 | App lock | Working | PIN, salted hash in secure storage |
@@ -41,7 +42,7 @@ works. **Not done** = not implemented; tracked in an issue.
 | F. Duress PIN + decoy space | Not done | issue #10 |
 | G. Smart voice notes | Not done | issue #11 |
 | H. Urgency ladder + check-in | Partial | urgency is carried and shown; DND bypass and check-in flow missing |
-| I. Memory Lane | Partial | `onThisDay` query exists; no UI, no embeddings |
+| I. Memory Lane | Partial | Screen in Settings shows what was said on this day in earlier years; the query is tested in `test/db/search_test.dart`. No embeddings, so it is date-based only. |
 | J. Presence Rooms | Not done | |
 
 ## Platform
