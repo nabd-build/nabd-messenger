@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -34,7 +35,9 @@ void main() {
     final peer = _Peer(await PersonaKeys.derive(generateMasterSeed(), 0));
     await peer.publish();
 
-    await tester.pumpWidget(const NabdApp());
+    // The app's main() wraps this in a ProviderScope; the test builds the tree
+    // itself, so it has to add the same scope.
+    await tester.pumpWidget(const ProviderScope(child: NabdApp()));
     await tester.pumpAndSettle(const Duration(seconds: 1));
 
     // Onboarding: create identity, name it, confirm the recovery phrase.
