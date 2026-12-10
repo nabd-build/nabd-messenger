@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -68,12 +67,13 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS sessions_identity ON sessions(identity);
 CREATE TABLE IF NOT EXISTS envelopes (
-  id         TEXT PRIMARY KEY,
+  id         TEXT NOT NULL,
   recipient  TEXT NOT NULL,
   sender     TEXT NOT NULL,
   ciphertext BLOB NOT NULL,
   created_at INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL
+  expires_at INTEGER NOT NULL,
+  PRIMARY KEY (recipient, id)
 );
 CREATE INDEX IF NOT EXISTS envelopes_recipient ON envelopes(recipient, created_at);
 CREATE INDEX IF NOT EXISTS envelopes_expiry ON envelopes(expires_at);
@@ -198,12 +198,9 @@ func (s *Store) PutEnvelope(ctx context.Context, e Envelope, maxPerUser int) err
 		}
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO envelopes(id, recipient, sender, ciphertext, created_at, expires_at) VALUES(?,?,?,?,?,?)`,
+		`INSERT INTO envelopes(id, recipient, sender, ciphertext, created_at, expires_at) VALUES(?,?,?,?,?,?)
+		 ON CONFLICT(recipient, id) DO NOTHING`,
 		e.ID, e.Recipient, e.Sender, e.Ciphertext, e.CreatedAt, e.ExpiresAt); err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
-			// Idempotent retry from a client that lost the response.
-			return nil
-		}
 		return err
 	}
 	return tx.Commit()

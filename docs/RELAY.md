@@ -28,6 +28,26 @@ flutter build apk --release --dart-define=NABD_RELAY_URL=https://relay.example.o
 That value is only the default for a fresh install. Settings still lets anyone
 change it, which matters when a temporary address stops working.
 
+## A stable public hostname for free: an ngrok static dev domain
+
+A quick tunnel gives a new random address every time it starts, which is useless
+if you want an install to keep working. ngrok's free plan includes one static
+dev domain per account (email and password only, no card), and the address does
+not change when the agent restarts:
+
+```bash
+# terminal 1
+cd server && docker compose up -d
+
+# terminal 2, once the account has a dev domain
+ngrok config add-authtoken <your-authtoken>
+ngrok http --domain=<your-name>.ngrok-free.dev 8080
+```
+
+The relay then answers on `https://<your-name>.ngrok-free.dev`. Set
+`NABD_TRUST_PROXY=true` so it reads the client address from the forwarded
+headers. The hostname is stable; the machine behind it still has to be running.
+
 ## A public URL with no account and no card: cloudflared quick tunnel
 
 A relay on your own machine is reachable only on your network. To reach it from

@@ -1,25 +1,31 @@
 # Test relay
 
-**Status: one test relay is live as of 2026-12-10 15:41 UTC, and it is temporary.**
+**Status: one test relay is live, on a static hostname that survives restarts.**
 
-Address: `https://request-isbn-donate-pickup.trycloudflare.com`
+Address: `https://dreamy-churn-landing.ngrok-free.dev`
 
-It is a Go relay running on a development machine behind a free Cloudflare
-quick tunnel. Check it yourself:
+It is the Go relay running on a development machine, exposed through ngrok's
+free static dev domain (free plan, one static domain per account, no card). Check
+it yourself:
 
 ```bash
-curl https://request-isbn-donate-pickup.trycloudflare.com/v1/healthz
+curl https://dreamy-churn-landing.ngrok-free.dev/v1/healthz
 ```
 
-Expect it to disappear. The address belongs to one cloudflared process: when
-that process stops, the address is dead for good and a new run gets a different
-one. Every device has to be repointed in Settings, Relay server, when that
-happens. It is public, so treat the address as something anyone could reach; the
-relay still cannot read message bodies.
+What is stable and what is not:
 
-The `v0.2.0` APK has this address baked in as its default, so a fresh install
-can send without anyone typing an address first. That is a convenience for the
-demo, not a service.
+- The hostname does not change when the relay or the tunnel restarts, which is
+  the whole point. It stays the same as long as the ngrok account exists and an
+  agent runs `ngrok http --domain=dreamy-churn-landing.ngrok-free.dev 8090`.
+- The relay behind it lives on a development machine. If that machine stops, the
+  address stops answering until the relay is started again somewhere. The
+  address is stable; the server is not always up.
+- It is public, so anyone with the address can reach it. Message bodies are
+  still sealed end to end and the relay cannot read them.
+
+The `v0.2.2` APK has this address baked in as its default, so a fresh install
+can send without anyone typing an address first. Settings, Relay server, still
+overrides it.
 
 Run your own relay instead ([docs/RELAY.md](RELAY.md), [docs/SELF_HOSTING.md](SELF_HOSTING.md));
 it is one Go binary or one container and needs no account.

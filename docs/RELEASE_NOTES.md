@@ -1,3 +1,18 @@
+# Nabd 0.2.2
+
+`nabd-0.2.2-arm64.apk` points at a static relay hostname
+(`https://dreamy-churn-landing.ngrok-free.dev`) instead of a quick tunnel that
+died on the first restart. Size 39,335,364 bytes, md5
+`25df100417070aaf6815de5f3123508d`, arm64-v8a only, release build signed with a
+throwaway debug key, minSdk 24, targetSdk 36. Launch on a real device is still
+not proven: no device or emulator was available.
+
+Relay fix in this version: envelope ids were unique across the whole table, so
+two users who happened to use the same client-side envelope id silently lost one
+of the two messages. The key is now `(recipient, id)` and a duplicate is an
+idempotent no-op only for the same recipient. The two-identity end-to-end test
+now passes against a long-lived relay, which is how the bug surfaced.
+
 # Nabd 0.2.1 (relay baked in)
 
 `nabd-0.2.1-arm64.apk` is the same app as 0.2.0 with one change: the default
