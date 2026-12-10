@@ -1,0 +1,47 @@
+# Next steps
+
+Where to continue, in order. Every item names the files it touches.
+
+## Phase 2 leftovers (finish before Phase 3)
+
+1. **Group UI**: create a group, add members, distribute sender keys
+   (`MessengerService.distributeSenderKey`), group chat screen. `lib/features/chats/`.
+2. **Media picker**: `image_picker` + `file_picker`, wire into
+   `MessengerService.sendAttachment`, show images in the bubble.
+3. **Backup import UI**: `BackupService.import` exists; add a file picker and a
+   passphrase dialog in `lib/features/settings/settings_screen.dart`.
+4. **Search screen**: `NabdDatabase.search` exists; add a screen with results.
+5. **Widget tests** for the chat screen and the composer.
+
+## Phase 3
+
+6. **Calls**: add `flutter_webrtc`, implement `CallService` on top of the `call`
+   payload, a call screen, and the coturn compose file in `server/`.
+7. **Status**: UI on top of the `statuses` table and a `status` payload kind.
+8. **Screenshot blocking**: `FLAG_SECURE` on Android via a small platform channel.
+9. **Notifications**: `flutter_local_notifications`, content-free, driven by the
+   WebSocket wake.
+
+## Phase 4 (signature features)
+
+10. **Capsules UI + geofence**: `geolocator` for the place mode; keep the location
+    on the device. Time-lock encryption (drand/tlock) is the upgrade path.
+11. **Urgency ladder**: DND bypass for emergency contacts, escalation timer.
+12. **Check-in**: UI for the `checkins` table plus the release path.
+13. **Tone Guard**: on-device classifier; the send delay is the easy half.
+14. **Smart voice notes**: `record` plus an on-device speech model, downloaded on demand.
+15. **Duress PIN + decoy space**: a second database keyed by a second PIN.
+16. **Memory Lane**: UI on `onThisDay`, then embeddings for semantic search.
+
+## Phase 5 and 6
+
+17. **Mesh mode**: `nearby_connections` (Android) and BLE (cross-platform).
+18. **Hardening**: performance pass on 10k messages, battery pass on polling,
+    a security checklist, then tag `v1.0.0`.
+
+## Known gaps that are not features
+
+- The app has never been run on a physical device from this environment: the
+  Android APK is produced by CI, and every "built, unverified" row in
+  `docs/FEATURES.md` needs a real device run before it can be called Working.
+- iOS is built unsigned in CI only.

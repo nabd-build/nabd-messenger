@@ -1,0 +1,57 @@
+# Decisions
+
+Every choice made without asking the user, and why. Newest last.
+
+## Product and scope
+
+1. **Name and package.** App name `Nabd` (نبض), Android `app.nabd.messenger`,
+   Flutter package `nabd`. No WhatsApp or Meta names, icons or assets anywhere.
+2. **License Apache-2.0.** No copyleft crypto library is used: `cryptography`
+   (Apache-2.0), `crypto` (BSD-3), SQLCipher via `sqflite_sqlcipher` (BSD-style).
+   Apache-2.0 keeps the relay easy to embed. See `THIRD_PARTY_LICENSES.md`.
+3. **Default relay `https://relay.nabd.chat`.** A placeholder host; the app works
+   with any relay and Settings offers to change it first. Nothing depends on that
+   domain existing.
+4. **Arabic first.** The app's first user writes Darija; the default locale is
+   Arabic, English is the fallback, French is complete.
+
+## Cryptography
+
+5. **Two keys per persona instead of XEdDSA.** An Ed25519 key for authentication
+   and signatures, an X25519 key for Diffie-Hellman, both derived from the master
+   seed through separate HKDF labels (`persona/<n>/ed25519`, `persona/<n>/x25519`).
+   Signal uses one key for both via XEdDSA; separate keys give the same properties
+   without implementing XEdDSA ourselves.
+6. **Double Ratchet and X3DH implemented from the published specs** on top of
+   audited primitives (ChaCha20-Poly1305, HKDF-SHA256, X25519, Ed25519). HKDF is
+   checked against the RFC 5869 vectors, Ed25519 against RFC 8032, BIP-39 against
+   the reference vectors. Info strings are `nabd/v1/...` (`docs/PROTOCOL.md`).
+7. **16-byte master seed, 12 words.** One BIP-39 phrase, exactly 128 bits.
+8. **Skipped message keys are bounded** at 1000 per ratchet by default, because
+   an unbounded skip is a denial-of-service vector. Configurable per session.
+9. **Safety number is 30 digits in 6 groups**, not Signal's 60. Same properties
+   (symmetric, changes with either key), cheaper to read aloud.
+10. **Blob ids are capabilities.** An authenticated caller who knows a blob id can
+    fetch it; only the owner can delete it. Ids are 128-bit random.
+
+## Storage and state
+
+11. **SQLCipher through `sqflite_sqlcipher`, raw SQL, no code generation.** The
+    database key is HKDF(master seed, `database-key`). No build_runner step.
+12. **Riverpod without code generation.** `Notifier`, `Provider`, plain widgets.
+13. **No platform-specific secure storage options**: the default configuration is
+    used so the plugin works on every platform without a custom keystore setup.
+14. **Hand-written translations** in `lib/core/l10n/strings.dart` instead of ARB
+    code generation, so there is no build step for text and every string is
+    reviewable in one file.
+
+## Build and CI
+
+15. **Flutter 3.50.2, Go 1.26, minSdk 24.** Pinned in CI.
+16. **Debug signing as the fallback.** If no keystore secrets are configured the
+    release APK is debug-signed and the release job says so; it never fails.
+17. **The relay is tested locally in CI** and the client's end-to-end test runs
+    against a real relay process, so "green" means the wire protocol actually
+    worked between two identities.
+18. **The relay never parses content.** Envelopes and blobs are opaque bytes;
+    limits live in the relay's configuration, not in the app.
