@@ -1,0 +1,26 @@
+# Minimal single-container relay. `docker compose up -d` and point the app at
+# http://<host>:8080 . See docs/SELF_HOSTING.md for TLS and a public URL.
+services:
+  relay:
+    build: .
+    image: ghcr.io/azdinfahd75-create/nabd-relay:latest
+    container_name: nabd-relay
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      NABD_ADDR: ":8080"
+      NABD_DB: "/data/nabd.db"
+      # Every limit is yours to change; the app adapts to whatever you set.
+      NABD_ENVELOPE_TTL: "720h"
+      NABD_BLOB_TTL: "720h"
+      NABD_MAX_ENVELOPE_BYTES: "262144"
+      NABD_MAX_BLOB_BYTES: "26214400"
+      NABD_MAX_ENVELOPES_PER_USER: "10000"
+      NABD_RATE_PER_MINUTE: "240"
+      NABD_AUTH_RATE_PER_MINUTE: "30"
+      NABD_TRUST_PROXY: "false"
+    volumes:
+      - nabd-data:/data
+volumes:
+  nabd-data:
