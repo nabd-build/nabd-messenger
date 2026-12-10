@@ -34,8 +34,11 @@ The release build uses your keystore when these repository secrets exist:
 | `NABD_KEY_ALIAS` | key alias |
 | `NABD_KEY_PASSWORD` | key password |
 
-Without them the APK is debug-signed and the release notes say so. To sign
-locally:
+Without them CI generates a throwaway debug key at a path it controls and signs
+the APK with that, so the build never fails and the release notes say so. An APK
+signed that way installs, but a later store-signed build cannot update over it.
+
+To sign locally:
 
 ```bash
 export NABD_KEYSTORE_PATH=/path/to/nabd.jks

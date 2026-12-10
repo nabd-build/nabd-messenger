@@ -29,42 +29,46 @@ jobs:
           cache: true
       - run: flutter pub get
 
-      - name: Prepare signing (falls back to the debug key)
+      - name: Prepare signing (falls back to a generated debug key)
         working-directory: .
         env:
           KEYSTORE_B64: ${{ secrets.NABD_KEYSTORE_BASE64 }}
+          KS_PASSWORD: ${{ secrets.NABD_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.NABD_KEY_ALIAS }}
+          KS_KEY_PASSWORD: ${{ secrets.NABD_KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/nabd.jks"
-            echo "NABD_KEYSTORE_PATH=$RUNNER_TEMP/nabd.jks" >> "$GITHUB_ENV"
-            echo "Signed with the repository keystore secret."
+            {
+              echo "NABD_KEYSTORE_PATH=$RUNNER_TEMP/nabd.jks"
+              echo "NABD_KEYSTORE_PASSWORD=$KS_PASSWORD"
+              echo "NABD_KEY_ALIAS=$KS_ALIAS"
+              echo "NABD_KEY_PASSWORD=$KS_KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Signing with the repository keystore secret."
           else
-            echo "No keystore secret: the APKs will be debug-signed (see docs/BUILD.md)."
-            # A runner starts with no ~/.android, so the debug keystore the
-            # fallback signing config points at does not exist yet. Gradle's
-            # own debug signing would create it on a debug build; a release
-            # build does not, so create the standard debug key here.
-            mkdir -p "$HOME/.android"
+            # No keystore secret. Gradle's own debug key is not on a fresh
+            # runner, and AGP looks for it under a different home directory on
+            # different invocations, so generate a throwaway key at a path this
+            # workflow controls and point the release config at it.
             keytool -genkeypair -v \
-              -keystore "$HOME/.android/debug.keystore" \
+              -keystore "$RUNNER_TEMP/nabd-debug.jks" \
               -storepass android -keypass android \
-              -alias androiddebugkey -keyalg RSA -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+              -alias nabd -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Nabd Debug,O=Nabd,C=MA"
+            {
+              echo "NABD_KEYSTORE_PATH=$RUNNER_TEMP/nabd-debug.jks"
+              echo "NABD_KEYSTORE_PASSWORD=android"
+              echo "NABD_KEY_ALIAS=nabd"
+              echo "NABD_KEY_PASSWORD=android"
+            } >> "$GITHUB_ENV"
+            echo "No keystore secret: the APKs are signed with a throwaway debug key."
           fi
 
       - name: Build split APKs
-        env:
-          NABD_KEYSTORE_PASSWORD: ${{ secrets.NABD_KEYSTORE_PASSWORD }}
-          NABD_KEY_ALIAS: ${{ secrets.NABD_KEY_ALIAS }}
-          NABD_KEY_PASSWORD: ${{ secrets.NABD_KEY_PASSWORD }}
         run: flutter build apk --release --split-per-abi
 
       - name: Build the universal APK
-        env:
-          NABD_KEYSTORE_PASSWORD: ${{ secrets.NABD_KEYSTORE_PASSWORD }}
-          NABD_KEY_ALIAS: ${{ secrets.NABD_KEY_ALIAS }}
-          NABD_KEY_PASSWORD: ${{ secrets.NABD_KEY_PASSWORD }}
         run: flutter build apk --release
 
       - name: Collect artifacts
