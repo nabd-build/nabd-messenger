@@ -1,0 +1,42 @@
+# Codemagic build definitions for Nabd.
+#
+# The free individual plan gives 500 macOS M2 minutes a month and needs no
+# card. The iOS workflow produces an UNSIGNED .app, which needs no Apple
+# account: signing and installing happen later with a free Apple ID and
+# Sideloadly or AltStore. See docs/IOS.md.
+
+workflows:
+  ios-unsigned:
+    name: iOS unsigned
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      flutter: 3.50.2
+    scripts:
+      - name: Flutter version
+        script: flutter --version
+      - name: Dependencies
+        script: cd app && flutter pub get
+      - name: Analyze and test
+        script: cd app && flutter analyze --fatal-infos && flutter test
+      - name: Build the iOS app without signing
+        script: cd app && flutter build ios --release --no-codesign
+    artifacts:
+      - app/build/ios/iphoneos/*.app
+      - app/build/ios/archive/Runner.xcarchive
+
+  android-apk:
+    name: Android APK
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      flutter: 3.50.2
+    scripts:
+      - name: Dependencies
+        script: cd app && flutter pub get
+      - name: Build split APKs
+        script: cd app && flutter build apk --release --split-per-abi
+      - name: Build the universal APK
+        script: cd app && flutter build apk --release
+    artifacts:
+      - app/build/app/outputs/flutter-apk/*.apk

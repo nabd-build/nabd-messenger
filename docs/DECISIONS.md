@@ -85,3 +85,15 @@ Every choice made without asking the user, and why. Newest last.
     to give from here, so no pipeline has run on GitLab yet. The configuration
     is committed and passes `ci/lint`; it runs as soon as the owner completes
     that step. Until then, CI on GitLab is UNVERIFIED.
+25. **iOS is prepared but not built.** The Xcode project is Flutter's own, with
+    the permission strings, bundle id `app.nabd.nabd`, iOS 15 deployment target,
+    `ar/en/fr` localisations, local-network permission and an ATS exception for
+    local networking only. No iOS binary has been produced: the build host is
+    Linux, where `flutter build ios` is not even a subcommand. See docs/IOS.md.
+26. **Codemagic's free plan is the chosen macOS host**, because it gives 500
+    macOS M2 minutes a month with no card and signs in with GitLab, which is
+    where the repository lives. `codemagic.yaml` builds an unsigned iOS app and
+    an Android APK. Signing stays with the owner's free Apple ID.
+27. **Plain HTTP is allowed on iOS only for local networking.** A public relay
+    must be HTTPS. Widening that would weaken every user's transport to suit one
+    self-hoster.

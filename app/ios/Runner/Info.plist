@@ -14,6 +14,12 @@
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>ar</string>
+		<string>en</string>
+		<string>fr</string>
+	</array>
 	<key>CFBundleName</key>
 	<string>nabd</string>
 	<key>CFBundlePackageType</key>
@@ -26,6 +32,21 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Nabd uses the camera to take a photo you choose to send.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Nabd connects to a relay you run on your own network.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Nabd uses the microphone for voice messages and calls.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Nabd saves a photo you choose to keep to your library.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Nabd lets you pick a photo to send.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -49,6 +70,10 @@
 	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

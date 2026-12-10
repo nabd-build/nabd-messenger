@@ -58,6 +58,18 @@ placeholder: nobody runs a relay there yet, so an app left on the default cannot
 reach anyone. That is a deliberate, documented default (`docs/DECISIONS.md`), not
 a working service.
 
+## iPhone
+
+The same Flutter code runs on iOS, and the Xcode project is in the repository
+with the permission strings, the bundle id and the iOS 15 deployment target
+already set. **No iOS build has been produced or run**: there is no Mac in the
+build environment, and `flutter build ios` does not even exist on Linux.
+
+The free route is a macOS build on Codemagic's free plan (500 minutes a month,
+no card) and then sideloading with a free Apple ID, which needs a re-sign every
+seven days. The details, the numbers, and exactly what is verified and what is
+not are in [docs/IOS.md](docs/IOS.md).
+
 ## Five commands to run it locally
 
 ```bash
