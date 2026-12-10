@@ -8,7 +8,7 @@ works. **Not done** = not implemented; tracked in an issue.
 
 | Feature | State | Notes |
 | --- | --- | --- |
-| 1:1 text chat | Built, unverified | X3DH + Double Ratchet, outbox with backoff |
+| 1:1 text chat | Working below the UI | `app/test/messenger/engine_test.dart` drives two real `MessengerService` instances over a real relay: the message leaves the outbox, arrives, and is stored on the other device. The screen that types it has still never run on a device. |
 | Group chat | Partial | sender-key crypto and engine done; no group UI yet |
 | Reactions | Built, unverified | stored and propagated as reaction payloads |
 | Replies | Built, unverified | `reply_to` on messages and in the composer |
