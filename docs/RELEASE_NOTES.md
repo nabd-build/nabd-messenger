@@ -1,3 +1,40 @@
+# Nabd 0.3.0
+
+`nabd-0.3.0-arm64.apk`, 42,240,241 bytes, md5
+`9e202d83bd1bc73c08142dbe0a3d85b0`, versionName 0.3.0, versionCode 7,
+arm64-v8a, release build, minSdk 24, targetSdk 36. Built from `main` at commit
+`b1c8cd7` with the Cloudflare Worker relay
+(`https://nabd-relay.03pu17.workers.dev`) baked in. Release page: `v0.3.0`,
+one asset.
+
+md5 chain, so the packaged snapshot can be traced:
+
+| Step | md5 | bytes |
+| --- | --- | --- |
+| `flutter assemble` AOT snapshot (`app.so`) | `ad859861a88ab8d46fc33adacbbb14f5` | 10,772,xxx |
+| packaged `lib/arm64-v8a/libapp.so` after strip | `970f55f22eadd5cdd4ba87565402edee` | - |
+| `nabd-0.3.0-arm64.apk` | `9e202d83bd1bc73c08142dbe0a3d85b0` | 42,240,241 |
+
+New since 0.2.3:
+
+- **Voice notes**: record, send, play back, length carried with the message.
+- **Duress PIN with a decoy space**: a second PIN opens a separate persona; the
+  real ones are filtered out of the list.
+- **Place-locked capsules**: a message that opens inside a 200 m circle, or after
+  a time and inside the circle.
+- **Tone Guard** (opt-in): a rule list on the device that offers send anyway, a
+  real 30-second hold that can be cancelled, or a softened rewrite for review.
+- **Photo statuses**: sealed blob, decrypted on the receiving device.
+- **A startup that can no longer die silently**: `configureFlutterEngine` is
+  wrapped in `catch(Throwable)`, so a plugin that throws an `Error` while
+  attaching leaves that one feature missing instead of killing the process, and
+  the throwable is written to `Downloads/nabd-startup-error.txt`, where a file
+  manager on Android 11+ can actually reach it. The failure screen also has a
+  "Save the log to Downloads" button.
+
+Honest limits: launch on a real device is still unproven; calls, mesh radio and
+group attachments are not built; the APK is debug-signed with a throwaway key.
+
 # Nabd 0.2.3
 
 `nabd-0.2.3-arm64.apk`, 39,335,364 bytes, md5
