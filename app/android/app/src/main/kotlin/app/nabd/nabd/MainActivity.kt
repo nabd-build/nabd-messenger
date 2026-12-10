@@ -1,6 +1,7 @@
 package app.nabd.nabd
 
 import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
