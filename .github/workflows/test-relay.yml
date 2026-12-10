@@ -1,0 +1,132 @@
+name: Test relay
+
+# Starts the relay on a GitHub runner and exposes it through a free Cloudflare
+# quick tunnel, so a phone can reach it from anywhere with no hosting account
+# and no card. The address changes on every run and the relay stops when the
+# job ends, so this is a test relay, never a permanent one.
+
+on:
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: How long to keep the relay up (max 5.5)
+        required: false
+        default: '5.5'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: test-relay
+  cancel-in-progress: true
+
+jobs:
+  relay:
+    name: Public test relay
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+
+      - name: Build the relay
+        working-directory: server
+        run: go build -o "$RUNNER_TEMP/nabd-relay" ./cmd/nabd-relay
+
+      - name: Start the relay
+        run: |
+          NABD_ADDR=127.0.0.1:8080 \
+          NABD_DB="$RUNNER_TEMP/nabd.db" \
+          NABD_TRUST_PROXY=true \
+          nohup "$RUNNER_TEMP/nabd-relay" > "$RUNNER_TEMP/relay.log" 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/v1/healthz >/dev/null; then
+              echo "relay up on 127.0.0.1:8080"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/relay.log"
+          exit 1
+
+      - name: Open a public tunnel
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/cloudflared" \
+            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x "$RUNNER_TEMP/cloudflared"
+          nohup "$RUNNER_TEMP/cloudflared" tunnel --url http://127.0.0.1:8080 \
+            --no-autoupdate > "$RUNNER_TEMP/cloudflared.log" 2>&1 &
+          url=""
+          for i in $(seq 1 60); do
+            url=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$RUNNER_TEMP/cloudflared.log" | head -1)
+            [ -n "$url" ] && break
+            sleep 2
+          done
+          if [ -z "$url" ]; then
+            cat "$RUNNER_TEMP/cloudflared.log"
+            exit 1
+          fi
+          echo "RELAY_URL=$url" >> "$GITHUB_ENV"
+
+      - name: Check the relay answers from the public internet
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fsS "$RELAY_URL/v1/healthz"; then
+              echo
+              echo "reachable: $RELAY_URL"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "tunnel did not answer"
+          exit 1
+
+      - name: Publish the address
+        run: |
+          now=$(date -u '+%Y-%m-%d %H:%M UTC')
+          ends=$(date -u -d "+${HOURS} hours" '+%Y-%m-%d %H:%M UTC' 2>/dev/null || date -u -v+5H '+%Y-%m-%d %H:%M UTC')
+          cat > docs/TEST_RELAY.md <<EOF
+          # Test relay
+
+          **Address: $RELAY_URL**
+
+          Started $now by run [$GITHUB_RUN_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).
+          Expected to stop around $ends, or when the job is cancelled.
+
+          This is a throwaway relay on a free CI runner behind a free Cloudflare
+          quick tunnel. It needs no account and no card, it is not private to
+          you, and its address changes every time it is restarted. Use it to try
+          the app with someone else; run your own relay
+          ([docs/SELF_HOSTING.md](SELF_HOSTING.md)) for anything you care about.
+
+          To restart it: Actions, Test relay, Run workflow.
+          EOF
+          git config user.name "nabd-ci"
+          git config user.email "nabd-ci@users.noreply.github.com"
+          git add docs/TEST_RELAY.md
+          git commit -m "chore(docs): publish the current test relay address" || true
+          git push || true
+        env:
+          HOURS: ${{ github.event.inputs.hours || '5.5' }}
+
+      - name: Summary
+        run: |
+          {
+            echo "## Test relay is up"
+            echo
+            echo "- Address: $RELAY_URL"
+            echo "- Health: $RELAY_URL/v1/healthz"
+            echo "- In the app: Settings, Relay server, paste the address, Save and test"
+            echo "- It stops when this job ends (about 5.5 hours max)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep it alive
+        run: |
+          seconds=$(python3 -c "import sys;print(int(float(sys.argv[1])*3600))" "${HOURS:-5.5}")
+          echo "holding the relay for ${seconds}s"
+          sleep "$seconds"
+        env:
+          HOURS: ${{ github.event.inputs.hours || '5.5' }}

@@ -36,6 +36,24 @@ encrypted on the device before it leaves.
 The Android APK is built by GitHub Actions from this repository; it is
 debug-signed unless a keystore secret is configured (`docs/BUILD.md`).
 
+## Trying it with someone else
+
+A freshly installed app needs a relay address before it can send anything.
+There are two honest options:
+
+- **The temporary test relay.** `docs/TEST_RELAY.md` holds the address of a relay
+  running on a free GitHub runner behind a free Cloudflare tunnel, started with
+  the "Test relay" workflow. No account, no card, no cost. It is public, it stops
+  when the job ends (about five hours), and its address changes on every restart.
+  Paste the address in Settings, Relay server.
+- **Your own relay.** One Go binary or one container, on a laptop, a Raspberry Pi
+  or any free tier you already have. See `docs/SELF_HOSTING.md`.
+
+The default address shipped in the app, `https://relay.nabd.chat`, is a
+placeholder: nobody runs a relay there yet, so an app left on the default cannot
+reach anyone. That is a deliberate, documented default (`docs/DECISIONS.md`), not
+a working service.
+
 ## Five commands to run it locally
 
 ```bash

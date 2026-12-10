@@ -40,6 +40,17 @@ jobs:
             echo "Signed with the repository keystore secret."
           else
             echo "No keystore secret: the APKs will be debug-signed (see docs/BUILD.md)."
+            # A runner starts with no ~/.android, so the debug keystore the
+            # fallback signing config points at does not exist yet. Gradle's
+            # own debug signing would create it on a debug build; a release
+            # build does not, so create the standard debug key here.
+            mkdir -p "$HOME/.android"
+            keytool -genkeypair -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
 
       - name: Build split APKs
