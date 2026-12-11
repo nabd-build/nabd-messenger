@@ -282,3 +282,11 @@ Every choice made without asking the user, and why. Newest last.
     receipt naming the newest message in the chat, which is often our own, so a
     peer was told to mark a message of theirs read on our word. It names the
     newest message from the peer, and sends nothing when there is none.
+56. **A backup passphrase is stretched with Argon2id, not HKDF.** HKDF is a
+    key derivation function, not a password hash: it is fast by design, so a
+    copied backup file could be attacked at the speed of the hardware. Backups
+    are version 2 and use Argon2id (RFC 9106) at 64 MiB, three passes, one lane,
+    implemented in `lib/core/crypto/argon2.dart` and checked against the RFC's
+    own test vector rather than taken from a package. Version 1 files still
+    import, and their stated cost is clamped, because a file is not a
+    trustworthy place to ask a phone for an unbounded amount of work.
