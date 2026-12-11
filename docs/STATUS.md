@@ -1,5 +1,36 @@
 # Status
 
+> **Work stopped on 11 December 2026 at his instruction.** He decided to leave
+> this app and start something else. Nothing here is release-ready: the list at
+> the end of this note is what is still open.
+>
+> **Proven.** The app ran on his own phone (0.4.2) and a message from a second
+> identity arrived and was shown on it, confirmed by him on 11 December 2026.
+> The relay is live and does end-to-end encrypted exchange, one-time prekey
+> distribution, per-identity rate limiting and expiry sweeps, all proven against
+> the deployed Worker. 192 local tests pass and CI is green on `988a355`
+> (https://github.com/nabd-build/nabd-messenger/actions/runs/48727219741),
+> including the client driven against a relay built on the runner.
+>
+> **Not proven.** Calls: the emulator run has never handed back a line past
+> "identities published their prekey bundles", so no call has been placed
+> between two devices. No emulator run has ever produced a screenshot (the
+> runner's `screencap` writes 0 bytes), so no L2 row exists and the store
+> listings have no screenshots. No group attachment, no mesh radio, no video, no
+> iOS build, no cryptographic capsule lock, no account model. Nothing is on a
+> store: Uptodown and APKPure both have a draft that will not save without
+> screenshots.
+>
+> **Still open from the reviews.** First pass: minors M2 to M8, M10 and M12
+> (skipped-key cap, `pn` malleability, out-of-order group messages, duress
+> helpers usable in the decoy space, recovery-phrase loss, the non-cryptographic
+> capsule lock). Second pass: M2 to M5, M7, M8, M12 and the Lows L1 to L26.
+> Third pass: L28, L29 and L31. Everything marked C, H and N, and M13 to M17, is
+> fixed and carries a test. Sender-key rotation is not implemented, so a
+> legitimate re-key is refused by the replay rule; the relay never learns about
+> deletions, so a deleted picture stays on the relay until it expires; blocking
+> stops what arrives, not what is sent.
+
 Levels, exactly one per row. Only the user grants L3.
 
 | Level | Meaning |
