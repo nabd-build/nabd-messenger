@@ -9,9 +9,14 @@ Levels, exactly one per row. Only the user grants L3.
 | L2 | Runs on an Android emulator in CI, with the run linked. Blocked until CI exists. |
 | L3 | Verified on the user's own phone by the user. Only he can grant this. |
 
-Nothing in this project is above L1 today. No emulator has ever run these tests
-(L2 needs CI, and CI needs a GitHub repo), and nothing has run on a real phone
-(L3).
+One row is L3: the app ran on his own phone (0.4.2) and a message from a second
+identity arrived and was shown on it, confirmed by him on 11 December 2026. That
+is delivery to a real device and nothing more: the reply in the other direction
+was not read, because the client that sent the first message had thrown away its
+session key, which is a bug in that test client and not in the app.
+
+Everything else is L1 or below. No emulator run has ever handed back a screen
+(L2 needs a capture, not just a live process).
 
 ## The fifteen problems
 
@@ -32,6 +37,14 @@ Nothing in this project is above L1 today. No emulator has ever run these tests
 | 13 | iOS | Open | L0 | No macOS build has ever run. Needs a GitHub macOS runner job with `--no-codesign`. |
 | 14 | Real server (push, rate limits, math) | Partial | L1 | A Cloudflare Worker relay is live and every relay test runs against it: blobs, envelopes, auth. It is still polled by the app, not pushed over WebSocket; rate limits are per-identity token buckets in the Worker. `docs/WORKER.md` documents it. No load test yet. |
 | 15 | CI | Partial | L2 | Live on GitHub: https://github.com/nabd-build/nabd-messenger. First green run 48644928558 on commit 5d23117, all three jobs: Go relay (gofmt, vet, test -race), Flutter app (analyze --fatal-infos, test with coverage), and the client driven end to end against a relay built and started on the runner. The full-history secret scan is clean (gitleaks 8.28.0 over 58 commits, plus a check that the GitLab and Cloudflare tokens never appear in the history), so the blocker for going public is cleared. Not yet L3: the emulator job has not run, and the release job has not produced a signed artifact on a runner. |
+
+## Changed in 0.5.0
+
+| Change | Level | Evidence |
+| --- | --- | --- |
+| The shipped default relay answers | L1 | The default is `https://nabd-relay.03pu17.workers.dev`, which answers `/v1/healthz` with `protocol 1` and `db ok`. 0.4.2 shipped `https://relay.nabd.chat`, which does not resolve: that is why a fresh install could not send anything. L3 only when a fresh install with nobody typing an address reaches a phone. |
+| The relay check says what happened | L1 | `test/net/relay_probe_test.dart`: healthy, wrong protocol, HTTP 503, unhealthy relay, a name that does not resolve, and an address with no server in it, each with its own answer. The screen shows that answer instead of "could not reach that relay". |
+| A duplicate envelope is dropped, not reported | L1 | `pollOnce` hashes the sealed bytes and acks a repeat before decryption. Proven in a harness with the app's own crypto: the second copy raises `SecretBoxAuthenticationError`, which the app turned into a visible "could not read a message" error. Two byte-identical envelopes reached the relay under different ids on 11 December; the cause of the double post is not settled. |
 
 ## Self test (one phone, nobody else)
 
@@ -60,6 +73,8 @@ The full suite: `cd app && flutter test --dart-define=NABD_TEST_RELAY=https://na
 
 ## Not proven, and not claimed
 
-Anything on a phone. The Downloads log write, the native crash handler, the
-`ApplicationExitInfo` read, screenshot blocking, notifications and every Settings
-screen have only been compiled and unit-tested where they can be.
+Almost anything on a phone. The Downloads log write, the native crash handler,
+the `ApplicationExitInfo` read, screenshot blocking, notifications and every
+Settings screen have only been compiled and unit-tested where they can be. The
+one exception is stated above: 0.4.2 ran on his phone and showed a message that
+arrived from a second identity.

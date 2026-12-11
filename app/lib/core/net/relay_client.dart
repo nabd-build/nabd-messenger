@@ -95,6 +95,62 @@ class RelayWake {
   final int pending;
 }
 
+/// The relay protocol version this app speaks.
+const int supportedRelayProtocol = 1;
+
+/// Why a probe of a relay address did not succeed.
+enum RelayProbeFailure {
+  /// The relay answered and speaks this app's protocol.
+  none,
+
+  /// The address is not a web address at all.
+  badAddress,
+
+  /// The name in the address does not resolve.
+  dns,
+
+  /// Nothing answered within the probe's window.
+  timeout,
+
+  /// The secure connection could not be established.
+  tls,
+
+  /// Something answered, but not with a relay's health reply.
+  http,
+
+  /// A relay answered, but it speaks another protocol version.
+  protocol,
+
+  /// A relay answered and says it is not well.
+  unhealthy,
+
+  /// Any other network failure.
+  network,
+}
+
+/// The outcome of probing one relay address.
+class RelayProbe {
+  const RelayProbe({
+    required this.failure,
+    this.host,
+    this.httpStatus,
+    this.protocol,
+    this.version,
+    this.dbOk,
+    this.detail,
+  });
+
+  final RelayProbeFailure failure;
+  final String? host;
+  final int? httpStatus;
+  final int? protocol;
+  final String? version;
+  final bool? dbOk;
+  final String? detail;
+
+  bool get ok => failure == RelayProbeFailure.none;
+}
+
 /// Talks to one relay.
 class RelayClient {
   RelayClient({
@@ -191,6 +247,71 @@ class RelayClient {
     final response = await _http.get(_uri('/v1/config')).timeout(timeout);
     if (response.statusCode != 200) _fail(response);
     return RelayLimits.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+  }
+
+  /// Probes this relay once and says plainly what happened, so the settings
+  /// screen can tell a person in one tap whether the address they typed is a
+  /// relay they can actually use. Nothing here throws.
+  Future<RelayProbe> probe({Duration within = const Duration(seconds: 8)}) async {
+    final parsed = Uri.tryParse(baseUrl);
+    if (parsed == null || !parsed.hasScheme || parsed.host.isEmpty) {
+      return RelayProbe(failure: RelayProbeFailure.badAddress, detail: baseUrl);
+    }
+    final host = parsed.host;
+    try {
+      final response = await _http.get(_uri('/v1/healthz')).timeout(within);
+      if (response.statusCode != 200) {
+        return RelayProbe(failure: RelayProbeFailure.http, host: host, httpStatus: response.statusCode);
+      }
+      final body = jsonDecode(response.body);
+      if (body is! Map<String, dynamic>) {
+        return RelayProbe(failure: RelayProbeFailure.unhealthy, host: host, detail: 'healthz is not a JSON object');
+      }
+      final protocol = (body['protocol'] as num?)?.toInt();
+      final status = body['status'] as String?;
+      final db = body['db'] as String?;
+      final version = body['version'] as String?;
+      if (protocol != null && protocol != supportedRelayProtocol) {
+        return RelayProbe(
+          failure: RelayProbeFailure.protocol,
+          host: host,
+          protocol: protocol,
+          version: version,
+        );
+      }
+      if (status != 'ok' || (db != null && db != 'ok')) {
+        return RelayProbe(
+          failure: RelayProbeFailure.unhealthy,
+          host: host,
+          protocol: protocol,
+          version: version,
+          dbOk: db == 'ok',
+        );
+      }
+      return RelayProbe(
+        failure: RelayProbeFailure.none,
+        host: host,
+        protocol: protocol,
+        version: version,
+        dbOk: db == 'ok',
+      );
+    } on TimeoutException {
+      return RelayProbe(failure: RelayProbeFailure.timeout, host: host);
+    } on SocketException catch (e) {
+      final message = e.message.toLowerCase();
+      final noSuchName = message.contains('failed host lookup') ||
+          message.contains('nodename') ||
+          message.contains('name or service not known');
+      return RelayProbe(
+        failure: noSuchName ? RelayProbeFailure.dns : RelayProbeFailure.network,
+        host: host,
+        detail: e.message,
+      );
+    } on HandshakeException catch (e) {
+      return RelayProbe(failure: RelayProbeFailure.tls, host: host, detail: e.message);
+    } on Object catch (e) {
+      return RelayProbe(failure: RelayProbeFailure.network, host: host, detail: e.toString());
+    }
   }
 
   /// Health probe used by the settings screen.

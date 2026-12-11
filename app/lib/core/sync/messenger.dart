@@ -5,6 +5,8 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as c;
+
 import '../crypto/bytes.dart';
 import '../crypto/kdf.dart';
 import '../crypto/sender_key.dart';
@@ -674,7 +676,12 @@ class MessengerService {
       final envelopes = await relay.fetchEnvelopes(limit: limit);
       final acked = <String>[];
       for (final envelope in envelopes) {
-        if (await db.hasSeenEnvelope(envelope.id)) {
+        // Two copies of the same sealed envelope can reach us under different
+        // relay ids. They are byte-identical, so the second copy would fail the
+        // ratchet's authentication and surface as "could not read a message".
+        // Fingerprint the bytes and drop a repeat silently.
+        final fingerprint = 'sha256:${c.sha256.convert(envelope.ciphertext)}';
+        if (await db.hasSeenEnvelope(envelope.id) || await db.hasSeenEnvelope(fingerprint)) {
           acked.add(envelope.id);
           continue;
         }
@@ -683,13 +690,16 @@ class MessengerService {
           final opened = await sessions.open(wire);
           await _route(opened);
           await db.markEnvelopeSeen(envelope.id);
+          await db.markEnvelopeSeen(fingerprint);
           acked.add(envelope.id);
           handled++;
         } on MissingSessionException {
           await db.markEnvelopeSeen(envelope.id);
+          await db.markEnvelopeSeen(fingerprint);
           acked.add(envelope.id);
         } on Object catch (e) {
           await db.markEnvelopeSeen(envelope.id);
+          await db.markEnvelopeSeen(fingerprint);
           acked.add(envelope.id);
           _events.add(MessengerError('could not read a message: $e'));
         }

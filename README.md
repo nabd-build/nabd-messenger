@@ -7,9 +7,12 @@ to trust: **L0** not built, **L1** tested in code only, **L2** runs on an Androi
 emulator in CI, **L3** verified on a real phone by the user. Only the user grants
 L3.
 
-Nothing here is above L1 today: no emulator has run these tests and no build has
-been verified on a phone. Features that are built but unproven are L1 and marked
-Experimental; features that are not built are L0 with no button and no stub.
+One thing here is L3, because he ran it: 0.4.2 installed on his own phone, and a
+message from a second identity arrived and was shown on it. Everything else is
+still L1 or below. The emulator job runs the app but has never handed back a
+screen, so nothing is claimed for it. Features that are built but unproven are
+L1 and marked Experimental; features that are not built are L0 with no button
+and no stub.
 
  (نبض)
 
@@ -18,16 +21,15 @@ paid tier. The client is a real Flutter app (Android and iOS), the relay is a
 small Cloudflare Worker (or a single Go binary you can run yourself), and
 everything the relay carries is encrypted on the device before it leaves.
 
-> **Status: 0.1.0, early.** Phase 0 and Phase 1 of the plan are built and
+> **Status: 0.5.0, early.** Phase 0 and Phase 1 of the plan are built and
 > tested; later phases are partly built. The feature table below is the honest
 > state of each item. Nothing is marked Working unless a test or a run proves it.
 >
-> The tests described here were run on the previous host, before the move to
-> GitLab. The GitLab pipeline has not run yet: it needs the account owner to
-> verify an identity first, and that has not happened. See `docs/DECISIONS.md`.
+> The Android app has run on one real phone (0.4.2) and a message reached it
+> there. That is the only L3 evidence in this project.
 
-- Repository: https://gitlab.com/nabd2/nabd-messenger
-- Releases (APKs): https://gitlab.com/nabd2/nabd-messenger/-/releases
+- Repository: https://github.com/nabd-build/nabd-messenger (mirror: https://gitlab.com/nabd2/nabd-messenger)
+- Releases (APKs): https://github.com/nabd-build/nabd-messenger/releases
 - License: Apache-2.0
 
 ## What works today
@@ -43,6 +45,8 @@ everything the relay carries is encrypted on the device before it leaves.
 | Client to relay end to end | Working | `test/integration/relay_test.dart` runs against a real relay process in CI |
 | Encrypted local database (SQLCipher) + FTS5 search | Working (schema + code; search not yet exercised by a test) | `lib/core/db/database.dart` |
 | 1:1 text chat, receipts, typing, reactions, edit, delete, media upload/download | Built, **UNVERIFIED on a device** | code complete, no device run yet |
+| Relay default and the one-tap relay check | L1, code only | `test/net/relay_probe_test.dart`, 6 cases. The check names what happened: bad address, name that does not resolve, timeout, certificate, HTTP status, wrong protocol, unhealthy relay. From 0.5.0 the shipped default is a relay that answers; 0.4.2 shipped a placeholder that did not resolve at all |
+| A duplicate envelope is dropped instead of failing | L1, code only | `pollOnce` fingerprints the sealed bytes and acks a repeat silently. Without it the second copy fails the ratchet's authentication and the user sees "could not read a message" |
 | Personas (one account, several identities) | Working (engine + UI) | derivation tested; switching rebuilds the crypto context |
 | App lock (PIN) | Working | `test/widget_test.dart` renders it |
 | Arabic / English / French, RTL, light/dark | Working | `test/widget_test.dart` |
@@ -68,8 +72,11 @@ if you want your own copy.
   put its address in Settings, Relay server.
 
 `https://relay.nabd.chat` is a placeholder, not a working service: nobody runs a
-relay there. It is only the fallback value an old build carries
-(`docs/DECISIONS.md`), not something to point a new install at.
+relay there, and the name does not even resolve. 0.4.2 shipped it as the default,
+which is why a fresh install of that build could not send anything until someone
+typed a working address by hand. From 0.5.0 the shipped default is the Worker
+above, and Settings, Relay server, Save and test says in one tap whether the
+address in the box is a relay you can use, and if not, why not.
 
 ## iPhone
 

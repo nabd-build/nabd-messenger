@@ -127,7 +127,7 @@ final appControllerProvider = NotifierProvider<AppController, AppState>(AppContr
 // points at the relay on the host) without changing the shipped value.
 const String defaultRelayUrl = String.fromEnvironment(
   'NABD_RELAY_URL',
-  defaultValue: 'https://relay.nabd.chat',
+  defaultValue: 'https://nabd-relay.03pu17.workers.dev',
 );
 
 /// The app controller.
@@ -498,16 +498,21 @@ class AppController extends Notifier<AppState> {
   }
 
   /// Changes the relay used by the active persona, and tests it.
-  Future<bool> setRelay(String url) async {
+  /// Saves a relay address, but only after probing it. The probe comes back
+  /// either way, so the caller can say exactly what went wrong instead of
+  /// "could not reach that relay".
+  Future<RelayProbe> setRelay(String url) async {
     final services = state.services;
-    if (services == null) return false;
+    if (services == null) {
+      return const RelayProbe(failure: RelayProbeFailure.badAddress, detail: 'no services yet');
+    }
     final normalized = normalizeRelayUrl(url);
-    final probe = RelayClient(baseUrl: normalized);
-    final ok = await probe.healthy();
-    probe.close();
-    if (!ok) {
+    final client = RelayClient(baseUrl: normalized);
+    final probe = await client.probe();
+    client.close();
+    if (!probe.ok) {
       state = state.copyWith(relayReachable: false);
-      return false;
+      return probe;
     }
     await _secure.write(key: _relayKey, value: normalized);
     await services.db.upsertPersona(services.persona.copyWith(relayUrl: normalized));
@@ -534,7 +539,7 @@ class AppController extends Notifier<AppState> {
     );
     state = state.copyWith(services: updated);
     unawaited(_connect(updated));
-    return true;
+    return probe;
   }
 
   /// Sets the quiet-hours window for the active persona, in minutes since

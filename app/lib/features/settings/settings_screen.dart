@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/l10n/strings.dart';
 import '../../core/models/models.dart';
+import '../../core/net/relay_client.dart';
 import '../../core/safety/urgency.dart';
 import '../../core/state/app_controller.dart';
 import '../../core/sync/backup.dart';
@@ -45,13 +46,39 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _relayBusy = true;
       _relayMessage = null;
     });
-    final ok = await ref.read(appControllerProvider.notifier).setRelay(_relay.text);
+    final probe = await ref.read(appControllerProvider.notifier).setRelay(_relay.text);
     if (!mounted) return;
     setState(() {
       _relayBusy = false;
-      _relayOk = ok;
-      _relayMessage = ok ? l10n.relayOk : l10n.relayFail;
+      _relayOk = probe.ok;
+      _relayMessage = _describeProbe(probe, l10n);
     });
+  }
+
+  /// One line that says what the check found, in words the person can act on.
+  String _describeProbe(RelayProbe probe, L10n l10n) {
+    final host = probe.host ?? '';
+    switch (probe.failure) {
+      case RelayProbeFailure.none:
+        final version = probe.version == null ? '' : ', v${probe.version}';
+        return l10n.relayOkProtocol('${probe.protocol ?? supportedRelayProtocol}', version);
+      case RelayProbeFailure.badAddress:
+        return l10n.relayFailAddress;
+      case RelayProbeFailure.dns:
+        return l10n.relayFailDns(host);
+      case RelayProbeFailure.timeout:
+        return l10n.relayFailTimeout(host);
+      case RelayProbeFailure.tls:
+        return l10n.relayFailTls(host);
+      case RelayProbeFailure.http:
+        return l10n.relayFailHttp(probe.httpStatus ?? 0);
+      case RelayProbeFailure.protocol:
+        return l10n.relayFailProtocol(probe.protocol ?? 0, supportedRelayProtocol);
+      case RelayProbeFailure.unhealthy:
+        return l10n.relayFailUnhealthy;
+      case RelayProbeFailure.network:
+        return l10n.relayFailNetwork(probe.detail ?? host);
+    }
   }
 
   /// Picks the quiet-hours window. Off clears it.

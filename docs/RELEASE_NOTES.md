@@ -1,3 +1,29 @@
+# Nabd 0.5.0
+
+The first build whose shipped default relay actually answers, and whose relay
+check tells you what happened.
+
+New since 0.4.2:
+
+- **The default relay answers.** 0.4.2 shipped `https://relay.nabd.chat`, a name
+  that does not resolve, so a fresh install could not send or receive anything
+  until someone typed a working address by hand. The default is now the
+  project's Worker at `https://nabd-relay.03pu17.workers.dev`.
+- **The relay check says what happened.** Settings, Relay server, Save and test
+  now reports which of these it found: a healthy relay with its protocol
+  version; an address with no server in it; a name that does not resolve; no
+  answer in time; a certificate problem; something answering that is not a
+  relay, with its HTTP status; a relay speaking another protocol version; or a
+  relay that says it is unwell. Before, every one of those was a single line:
+  "could not reach that relay".
+- **A duplicate envelope is dropped instead of reported.** If the same sealed
+  envelope reaches the relay twice under two ids, the second copy used to fail
+  the ratchet's authentication and show "could not read a message". It is now
+  acknowledged and dropped silently.
+
+Everything else keeps its level in `docs/STATUS.md`. These three are L1 until
+this build runs on a phone.
+
 # Nabd 0.3.0
 
 `nabd-0.3.0-arm64.apk`, 42,240,241 bytes, md5

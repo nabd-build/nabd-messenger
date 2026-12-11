@@ -52,6 +52,15 @@ class L10n {
       'relaySave': 'Save and test',
       'relayOk': 'Relay reachable',
       'relayFail': 'Could not reach that relay',
+      'relayOkProtocol': 'Relay reachable. Protocol {p}{v}.',
+      'relayFailAddress': 'That is not a web address. It has to start with https:// and name a server.',
+      'relayFailDns': 'No server at {host}: that name does not exist. Check the spelling.',
+      'relayFailTimeout': '{host} did not answer in time. The phone may be offline, or the server may be down.',
+      'relayFailTls': 'The secure connection to {host} failed. Its certificate may be wrong or expired.',
+      'relayFailHttp': 'Something answered, but not like a Nabd relay (HTTP {status}).',
+      'relayFailProtocol': 'This relay speaks protocol {got} and this app speaks {want}, so they cannot talk.',
+      'relayFailUnhealthy': 'The relay answered but says it is not healthy, so messages would not be stored.',
+      'relayFailNetwork': 'Could not reach the server: {detail}',
       'limitsTitle': 'This relay allows',
       'personas': 'Personas',
       'addPersona': 'Add persona',
@@ -228,6 +237,15 @@ class L10n {
       'relaySave': 'حفظ وجرب',
       'relayOk': 'السيرفر كيخدم',
       'relayFail': 'ما قدرتش نوصل لهاد السيرفر',
+      'relayOkProtocol': 'السيرفر كيخدم. البروتوكول {p}{v}.',
+      'relayFailAddress': 'هادشي ماشي عنوان. خاصو يبدا بـ https:// ويكتب فيه سمية السيرفر.',
+      'relayFailDns': 'ما كاين حتى سيرفر فـ {host}: هاد الاسم ما كاينش. شوف واش كتبتيه مزيان.',
+      'relayFailTimeout': '{host} ما جاوبش ف الوقت. يمكن التيليفون مقطوع على الأنترنت، ولا السيرفر طايح.',
+      'relayFailTls': 'الاتصال الآمن مع {host} ما نجحش. يمكن الشهادة خايبة ولا فات وقتها.',
+      'relayFailHttp': 'شي حاجة جاوبت، ولكن ماشي بحال سيرفر نبض (HTTP {status}).',
+      'relayFailProtocol': 'هاد السيرفر كيهضر بروتوكول {got} والتطبيق كيهضر {want}، ما يقدروش يتفاهمو.',
+      'relayFailUnhealthy': 'السيرفر جاوب ولكن كيقول ماشي صحيح، يعني الرسائل ما غاديش تتحفظ.',
+      'relayFailNetwork': 'ما قدرتش نوصل للسيرفر: {detail}',
       'limitsTitle': 'هاد السيرفر كيسمح بـ',
       'personas': 'الشخصيات',
       'addPersona': 'زيد شخصية',
@@ -404,6 +422,15 @@ class L10n {
       'relaySave': 'Enregistrer et tester',
       'relayOk': 'Relais joignable',
       'relayFail': 'Relais injoignable',
+      'relayOkProtocol': 'Relais joignable. Protocole {p}{v}.',
+      'relayFailAddress': "Ce n'est pas une adresse web. Elle doit commencer par https:// et nommer un serveur.",
+      'relayFailDns': "Aucun serveur à {host} : ce nom n'existe pas. Vérifiez l'orthographe.",
+      'relayFailTimeout': "{host} n'a pas répondu à temps. Le téléphone est peut-être hors ligne, ou le serveur est en panne.",
+      'relayFailTls': 'La connexion sécurisée à {host} a échoué. Son certificat est peut-être faux ou expiré.',
+      'relayFailHttp': "Quelque chose a répondu, mais pas comme un relais Nabd (HTTP {status}).",
+      'relayFailProtocol': 'Ce relais parle le protocole {got} et cette application parle {want} : ils ne peuvent pas communiquer.',
+      'relayFailUnhealthy': "Le relais a répondu mais se dit en mauvaise santé, donc les messages ne seraient pas stockés.",
+      'relayFailNetwork': 'Impossible de joindre le serveur : {detail}',
       'limitsTitle': 'Ce relais autorise',
       'personas': 'Personas',
       'addPersona': 'Ajouter un persona',
@@ -583,6 +610,20 @@ class L10n {
   String get relaySave => t('relaySave');
   String get relayOk => t('relayOk');
   String get relayFail => t('relayFail');
+
+  /// What the one-tap relay check says. Every case names what happened in the
+  /// terms a person can act on, instead of one grey "could not reach it".
+  String relayOkProtocol(String protocol, String version) =>
+      t('relayOkProtocol').replaceAll('{p}', protocol).replaceAll('{v}', version);
+  String get relayFailAddress => t('relayFailAddress');
+  String relayFailDns(String host) => t('relayFailDns').replaceAll('{host}', host);
+  String relayFailTimeout(String host) => t('relayFailTimeout').replaceAll('{host}', host);
+  String relayFailTls(String host) => t('relayFailTls').replaceAll('{host}', host);
+  String relayFailHttp(int status) => t('relayFailHttp').replaceAll('{status}', '$status');
+  String relayFailProtocol(int got, int want) =>
+      t('relayFailProtocol').replaceAll('{got}', '$got').replaceAll('{want}', '$want');
+  String get relayFailUnhealthy => t('relayFailUnhealthy');
+  String relayFailNetwork(String detail) => t('relayFailNetwork').replaceAll('{detail}', detail);
   String get limitsTitle => t('limitsTitle');
   String get personas => t('personas');
   String get addPersona => t('addPersona');
