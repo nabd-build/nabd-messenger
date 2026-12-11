@@ -710,6 +710,16 @@ WHERE ch.persona_index = ?
         whereArgs: <Object?>[id],
       );
 
+  /// How many queued messages are due now. Cheaper than reading them when the
+  /// only question is whether there is anything to do.
+  Future<int> dueOutboxCount() async {
+    final rows = await db.rawQuery(
+      'SELECT COUNT(*) AS c FROM outbox WHERE next_attempt_at <= ?',
+      <Object?>[DateTime.now().millisecondsSinceEpoch],
+    );
+    return (rows.first['c'] as num).toInt();
+  }
+
   Future<int> outboxCount() async {
     final rows = await db.rawQuery('SELECT COUNT(*) AS c FROM outbox');
     return (rows.first['c'] as num).toInt();

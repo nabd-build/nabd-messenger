@@ -318,6 +318,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final services = ref.read(appControllerProvider).services;
     final chat = _chat;
     if (services == null || chat == null) return;
+    // Typing notices are direct-chat only, so a group does not send them.
+    if (chat.peerIdentity == null) return;
     if (!_sentTyping && value.isNotEmpty) {
       _sentTyping = true;
       unawaited(services.messenger.sendTyping(chat, true));
@@ -662,6 +664,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Future<void> _showActions(Message message, Chat? chat, L10n l10n) async {
     final services = ref.read(appControllerProvider).services;
     if (services == null || chat == null) return;
+    // A reaction, an edit and a delete for everybody are direct-chat only: a
+    // group carries none of them yet, so the menu does not offer them there
+    // instead of offering something that would do nothing.
+    final direct = chat.peerIdentity != null;
     final action = await showModalBottomSheet<String>(
       context: context,
       builder: (context) => SafeArea(
@@ -673,18 +679,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               leading: const Icon(Icons.reply),
               onTap: () => Navigator.of(context).pop('reply'),
             ),
-            ListTile(
-              title: Text('👍 ❤️ 😂'),
-              leading: const Icon(Icons.emoji_emotions_outlined),
-              onTap: () => Navigator.of(context).pop('react:👍'),
-            ),
-            if (message.outgoing && message.kind == MessageKind.text)
+            if (direct)
+              ListTile(
+                title: Text('👍 ❤️ 😂'),
+                leading: const Icon(Icons.emoji_emotions_outlined),
+                onTap: () => Navigator.of(context).pop('react:👍'),
+              ),
+            if (direct && message.outgoing && message.kind == MessageKind.text)
               ListTile(
                 title: Text(l10n.edit),
                 leading: const Icon(Icons.edit_outlined),
                 onTap: () => Navigator.of(context).pop('edit'),
               ),
-            if (message.outgoing)
+            if (direct && message.outgoing)
               ListTile(
                 title: Text(l10n.deleteForEveryone),
                 leading: const Icon(Icons.delete_outline),

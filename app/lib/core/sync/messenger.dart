@@ -296,10 +296,18 @@ class MessengerService {
     );
   }
 
+  /// The peer of a direct chat, or a refusal. A reaction, an edit, a delete and
+  /// a typing notice are direct-chat only: a group carries none of them yet, and
+  /// saying so is better than doing nothing while the screen shows the control.
+  String _peerOrRefuse(Chat chat, String what) {
+    final peer = chat.peerIdentity;
+    if (peer == null) throw UnsupportedError('$what in a group is not built yet');
+    return peer;
+  }
+
   /// Sends a reaction.
   Future<void> sendReaction({required Chat chat, required Message message, required String emoji}) async {
-    final peer = chat.peerIdentity;
-    if (peer == null) return;
+    final peer = _peerOrRefuse(chat, 'a reaction');
     final reactions = Map<String, List<String>>.from(message.reactions);
     final list = List<String>.from(reactions[emoji] ?? const <String>[]);
     if (!list.contains(selfIdentity)) list.add(selfIdentity);
@@ -317,8 +325,7 @@ class MessengerService {
 
   /// Edits one of my own messages.
   Future<void> editMessage({required Chat chat, required Message message, required String body}) async {
-    final peer = chat.peerIdentity;
-    if (peer == null) return;
+    final peer = _peerOrRefuse(chat, 'an edit');
     await db.updateMessage(message.id, <String, Object?>{
       'body': body,
       'edited_at': DateTime.now().millisecondsSinceEpoch,
@@ -335,8 +342,7 @@ class MessengerService {
 
   /// Deletes a message for everyone.
   Future<void> deleteMessage({required Chat chat, required Message message}) async {
-    final peer = chat.peerIdentity;
-    if (peer == null) return;
+    final peer = _peerOrRefuse(chat, 'a delete');
     await db.updateMessage(message.id, <String, Object?>{'deleted': 1, 'body': ''});
     final updated = await db.message(message.id);
     if (updated != null) _events.add(MessageEvent(chat.id, updated));
@@ -350,8 +356,7 @@ class MessengerService {
 
   /// Tells the peer that this device is typing. Nothing is stored.
   Future<void> sendTyping(Chat chat, bool typing) async {
-    final peer = chat.peerIdentity;
-    if (peer == null) return;
+    final peer = _peerOrRefuse(chat, 'a typing notice');
     await _queue(
       chat: chat,
       peer: peer,
@@ -741,6 +746,14 @@ class MessengerService {
       final envelopes = await relay.fetchEnvelopes(limit: limit);
       final acked = <String>[];
       for (final envelope in envelopes) {
+        // A blocked contact is not read at all: the envelope is acknowledged so
+        // the relay does not hand it back, and nothing is stored. Blocking is a
+        // decision about what reaches this phone, so it is checked before the
+        // envelope is opened rather than after.
+        if (await _blocked(envelope.from)) {
+          acked.add(envelope.id);
+          continue;
+        }
         if (await db.hasSeenEnvelope(envelope.id)) {
           acked.add(envelope.id);
           continue;
@@ -818,6 +831,16 @@ class MessengerService {
     } finally {
       _polling = false;
     }
+    // A queued message that is due goes out on the same beat as a poll, so a
+    // message written while the relay was unreachable does not sit there until
+    // the user happens to type again.
+    if (await db.dueOutboxCount() > 0) {
+      try {
+        await flushOutbox();
+      } on Object {
+        // flushOutbox records what went wrong and backs the row off.
+      }
+    }
     return handled;
   }
 
@@ -849,6 +872,12 @@ class MessengerService {
     await db.markEnvelopeSeen(envelope.id);
     if (fingerprint.isNotEmpty) await db.markEnvelopeSeen(fingerprint);
     _events.add(MessengerError('a message could not be read: $error'));
+  }
+
+  /// Whether this identity is a blocked contact.
+  Future<bool> _blocked(String identity) async {
+    final contact = await db.contact(identity, personaIndex);
+    return contact?.blocked ?? false;
   }
 
   /// How many messages are parked, waiting to be read again.

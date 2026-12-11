@@ -10,6 +10,12 @@ const MAX_ENVELOPE_BYTES = 262144;
 const MAX_BLOB_BYTES = 26214400;
 const MAX_ENVELOPES_PER_USER = 10000;
 const CHALLENGE_TTL = 300;
+// The same numbers the Go relay uses by default: 240 requests a minute for a
+// signed-in identity, 30 for the auth endpoints, counted in fixed one-minute
+// windows in D1 so every isolate sees the same counter.
+const RATE_PER_MINUTE = 240;
+const AUTH_RATE_PER_MINUTE = 30;
+const SWEEP_CHANCE = 0.02;
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -58,10 +64,14 @@ async function verifySignature(identity, nonce, sigB64) {
   }
 }
 
-function json(status, body) {
+function json(status, body, extraHeaders) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      ...(extraHeaders || {}),
+    },
   });
 }
 
@@ -71,6 +81,44 @@ function err(status, code, message) {
 
 function nowSec() {
   return Math.floor(Date.now() / 1000);
+}
+
+// Counts one request in this minute's window for [bucket] and says whether the
+// caller is over [limit]. One statement does the counting, so two requests in
+// flight at once cannot both read the same number.
+async function overLimit(env, bucket, limit) {
+  const now = nowSec();
+  const windowStart = now - (now % 60);
+  // One statement counts and hands the new number back, so a burst of requests
+  // in flight at once cannot all read the same value and pass. RETURNING is what
+  // makes it atomic: a second SELECT would let a hundred requests each decide on
+  // a number that was true before the others arrived.
+  const row = await env.DB.prepare(
+    'INSERT INTO rate_limits(bucket, window_start, count) VALUES(?,?,1) ' +
+      'ON CONFLICT(bucket) DO UPDATE SET count = CASE WHEN window_start = ? THEN count + 1 ELSE 1 END, window_start = ? ' +
+      'RETURNING count, window_start',
+  )
+    .bind(bucket, windowStart, windowStart, windowStart)
+    .first();
+  const used = row && row.window_start === windowStart ? row.count : 1;
+  return used > limit;
+}
+
+function rateLimited() {
+  return json(429, { error: { code: 'rate_limited', message: 'too many requests, slow down' } }, { 'retry-after': '60' });
+}
+
+// Deletes what has expired. A Worker has no timer of its own, so this runs on a
+// small share of requests instead of on a clock: one request in fifty.
+async function purgeExpired(env) {
+  const now = nowSec();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM envelopes WHERE expires_at <= ?').bind(now),
+    env.DB.prepare('DELETE FROM blobs WHERE expires_at <= ?').bind(now),
+    env.DB.prepare('DELETE FROM challenges WHERE expires_at <= ?').bind(now),
+    env.DB.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now),
+    env.DB.prepare('DELETE FROM rate_limits WHERE window_start < ?').bind(now - 3600),
+  ]);
 }
 
 async function bodyJSON(request, max) {
@@ -114,13 +162,15 @@ function handleConfig() {
     max_envelope_bytes: MAX_ENVELOPE_BYTES,
     max_blob_bytes: MAX_BLOB_BYTES,
     max_envelopes: MAX_ENVELOPES_PER_USER,
-    rate_per_minute: 240,
+    rate_per_minute: RATE_PER_MINUTE,
+    auth_rate_per_minute: AUTH_RATE_PER_MINUTE,
   });
 }
 
 async function handleChallenge(request, env) {
   const req = await bodyJSON(request, 4096);
   if (!validIdentity(req.identity)) return err(400, 'bad_identity', 'identity must be a base64url Ed25519 public key');
+  if (await overLimit(env, 'auth:' + req.identity, AUTH_RATE_PER_MINUTE)) return rateLimited();
   const nonce = randomToken(32);
   const exp = nowSec() + CHALLENGE_TTL;
   await env.DB.prepare('INSERT INTO challenges(identity, nonce, expires_at) VALUES(?,?,?) ON CONFLICT(identity) DO UPDATE SET nonce=excluded.nonce, expires_at=excluded.expires_at')
@@ -132,6 +182,7 @@ async function handleChallenge(request, env) {
 async function handleSession(request, env) {
   const req = await bodyJSON(request, 8192);
   if (!validIdentity(req.identity)) return err(400, 'bad_identity', 'identity must be a base64url Ed25519 public key');
+  if (await overLimit(env, 'auth:' + req.identity, AUTH_RATE_PER_MINUTE)) return rateLimited();
   const row = await env.DB.prepare('SELECT nonce, expires_at FROM challenges WHERE identity = ?').bind(req.identity).first();
   if (!row) return err(401, 'no_challenge', 'request a challenge first');
   await env.DB.prepare('DELETE FROM challenges WHERE identity = ?').bind(req.identity).run();
@@ -158,6 +209,7 @@ async function handleSession(request, env) {
 async function handleLogout(request, env) {
   const identity = await authenticate(request, env);
   if (!identity) return err(401, 'unauthorized', 'missing or invalid session token');
+  if (await overLimit(env, 'id:' + identity, RATE_PER_MINUTE)) return rateLimited();
   const h = request.headers.get('Authorization') || '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : '';
   if (token) {
@@ -170,6 +222,7 @@ async function handleLogout(request, env) {
 async function handlePutKeys(request, env) {
   const identity = await authenticate(request, env);
   if (!identity) return err(401, 'unauthorized', 'missing or invalid session token');
+  if (await overLimit(env, 'id:' + identity, RATE_PER_MINUTE)) return rateLimited();
   const bundle = await request.text();
   if (!bundle.length || bundle.length > 65536) return err(400, 'bad_bundle', 'prekey bundle must be a JSON object');
   try {
@@ -225,6 +278,7 @@ function bundleResponse(body) {
 async function handlePostEnvelope(request, env) {
   const sender = await authenticate(request, env);
   if (!sender) return err(401, 'unauthorized', 'missing or invalid session token');
+  if (await overLimit(env, 'id:' + sender, RATE_PER_MINUTE)) return rateLimited();
   let req;
   try {
     req = await bodyJSON(request, MAX_ENVELOPE_BYTES + 8192);
@@ -257,6 +311,7 @@ async function handlePostEnvelope(request, env) {
 async function handleListEnvelopes(request, env) {
   const identity = await authenticate(request, env);
   if (!identity) return err(401, 'unauthorized', 'missing or invalid session token');
+  if (await overLimit(env, 'id:' + identity, RATE_PER_MINUTE)) return rateLimited();
   const u = new URL(request.url);
   let limit = 100;
   const raw = u.searchParams.get('limit');
@@ -280,6 +335,7 @@ async function handleListEnvelopes(request, env) {
 async function handleAckEnvelopes(request, env) {
   const identity = await authenticate(request, env);
   if (!identity) return err(401, 'unauthorized', 'missing or invalid session token');
+  if (await overLimit(env, 'id:' + identity, RATE_PER_MINUTE)) return rateLimited();
   let req;
   try {
     req = await bodyJSON(request, 1 << 20);
@@ -299,6 +355,7 @@ async function handleAckEnvelopes(request, env) {
 async function handlePostBlob(request, env) {
   const owner = await authenticate(request, env);
   if (!owner) return err(401, 'unauthorized', 'missing or invalid session token');
+  if (await overLimit(env, 'id:' + owner, RATE_PER_MINUTE)) return rateLimited();
   const u = new URL(request.url);
   const id = u.searchParams.get('id') || randomToken(16);
   const buf = new Uint8Array(await request.arrayBuffer());
@@ -315,6 +372,7 @@ async function handlePostBlob(request, env) {
 async function handleGetBlob(request, env, id) {
   const reader = await authenticate(request, env);
   if (!reader) return err(401, 'unauthorized', 'missing or invalid session token');
+  if (await overLimit(env, 'id:' + reader, RATE_PER_MINUTE)) return rateLimited();
   const row = await env.DB.prepare('SELECT data, expires_at FROM blobs WHERE id = ?').bind(id).first();
   if (!row || row.expires_at < nowSec()) return err(404, 'no_blob', 'no such blob');
   // Any authenticated identity may read a blob: the id is an unguessable
@@ -326,12 +384,18 @@ async function handleGetBlob(request, env, id) {
 async function handleDeleteBlob(request, env, id) {
   const owner = await authenticate(request, env);
   if (!owner) return err(401, 'unauthorized', 'missing or invalid session token');
+  if (await overLimit(env, 'id:' + owner, RATE_PER_MINUTE)) return rateLimited();
   await env.DB.prepare('DELETE FROM blobs WHERE id = ? AND owner = ?').bind(id, owner).run();
   return new Response(null, { status: 204 });
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
+    // One request in fifty sweeps expired rows in the background. Waiting on it
+    // would make that request slower, and a Worker has no timer to do it later.
+    if (ctx && typeof ctx.waitUntil === 'function' && Math.random() < SWEEP_CHANCE) {
+      ctx.waitUntil(purgeExpired(env).catch(() => {}));
+    }
     const u = new URL(request.url);
     const path = u.pathname;
     const method = request.method;

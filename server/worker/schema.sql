@@ -39,3 +39,13 @@ CREATE TABLE IF NOT EXISTS blobs (
   expires_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS blobs_expiry ON blobs(expires_at);
+
+-- One fixed-window counter per bucket per minute. A bucket is "id:<identity>"
+-- for a signed-in caller or "auth:<identity>" for the challenge and session
+-- endpoints, which have no session yet.
+CREATE TABLE IF NOT EXISTS rate_limits (
+  bucket       TEXT PRIMARY KEY,
+  window_start INTEGER NOT NULL,
+  count        INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS rate_limits_window ON rate_limits(window_start);

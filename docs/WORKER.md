@@ -34,8 +34,16 @@ the app does not change when it points at either one.
 - **`GET /v1/ws` is not implemented yet.** The app polls `GET /v1/envelopes`
   today, so the two-identity exchange and delivery work without it. The wake-up
   channel is the next step (Durable Objects).
-- **No rate limiting yet.** The Go relay has a per-identity limiter; the Worker
-  answers `rate_per_minute` in `/v1/config` but does not enforce it.
+- **Rate limiting is per identity, in D1.** The Go relay counts per client IP in
+  memory. The Worker counts per identity in a `rate_limits` table, in fixed
+  one-minute windows, and refuses with `429` and `Retry-After` once the number it
+  advertises in `/v1/config` is passed: 240 a minute, and 30 for the two auth
+  endpoints. The count and the decision are one statement with `RETURNING`, so a
+  burst of requests in flight at once cannot all read the same value.
+- **Expired rows are swept on a share of requests**, not on a timer: a Worker
+  has no clock of its own and this deployment has no cron trigger. About one
+  request in fifty deletes expired envelopes, blobs, challenges, sessions and
+  counters older than an hour.
 - **Blob reads are a capability, not ownership.** Any authenticated identity can
   `GET /v1/blobs/{id}`; only `DELETE` is owner-scoped. That matches the Go relay
   and it has to: the recipient of an attachment is never the identity that
@@ -49,11 +57,14 @@ the app does not change when it points at either one.
 export CLOUDFLARE_API_TOKEN=...          # Workers Scripts:Edit, D1:Edit
 export CLOUDFLARE_ACCOUNT_ID=...
 
-# 1. schema (once, or after a migration)
+# 1. schema (once, or after a migration). Strip -- comments before flattening:
+# a flattened statement would otherwise comment out everything after it.
 python3 - <<'PY' > /tmp/stmts.txt
+import re
 s = open('server/worker/schema.sql').read()
-for st in [x.strip() for x in s.split(';') if x.strip()]:
-    print(st.replace('\n', ' '))
+lines = [re.sub(r'--.*$', '', ln) for ln in s.splitlines()]
+for st in [x.strip() for x in '\n'.join(lines).split(';') if x.strip()]:
+    print(' '.join(st.split()))
 PY
 while IFS= read -r st; do
   jq -n --arg sql "$st" '{sql:$sql}' |

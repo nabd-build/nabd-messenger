@@ -331,3 +331,26 @@ Every choice made without asking the user, and why. Newest last.
     a replay and is dropped, because storing it would throw away every message
     read since. A distribution with a different chain key is a new chain and
     replaces the old one: two chains cannot be ordered against each other.
+
+63. **A queued message leaves on the poll beat.** The outbox was only flushed
+    when the user sent something, so a message written while the relay was down
+    waited for the next thing they typed. A poll now flushes what is due on the
+    same beat, guarded by a count so an idle poll does not read the outbox.
+64. **Blocking is decided before the envelope is opened.** The block switch was
+    stored and never read. A blocked contact's envelope is now acknowledged
+    without being opened or stored, so the relay stops offering it and nothing
+    about it reaches the database. Blocking stops what arrives; it does not stop
+    what is sent, and the chat screen does not yet say the contact is blocked.
+65. **A group action that is not built refuses out loud.** A reaction, an edit, a
+    delete for everybody and a typing notice returned quietly in a group while
+    the menu offered them. They now throw, the menu leaves them out in a group,
+    and the group sends no typing notices. Saying no is the honest version of not
+    having the feature.
+66. **The Worker enforces the limit it advertises.** `/v1/config` answered
+    `rate_per_minute: 240` and nothing counted anything. Requests are now counted
+    per identity in fixed one-minute windows in D1, counted and decided in one
+    statement with RETURNING so a burst cannot read the same number twice, and
+    refused with 429 and `Retry-After`. The auth endpoints get their own smaller
+    bucket. Expired rows are swept on about one request in fifty, because a
+    Worker has no timer of its own and a cron trigger is not part of what this
+    deployment has.
