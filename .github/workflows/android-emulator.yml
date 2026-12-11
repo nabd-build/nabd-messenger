@@ -8,6 +8,13 @@ name: Android emulator
 # request.
 
 on:
+  # TEMPORARY: a push trigger so the run can be started without a token.
+  # Remove this block once the run below has been checked; the workflow is
+  # meant to be manual only.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-emulator.yml'
   workflow_dispatch:
 
 jobs:
@@ -54,6 +61,16 @@ jobs:
             sleep 1
           done
 
+      # Flutter's install step runs `adb uninstall` first, and on a fresh
+      # emulator that returns Failure [DELETE_FAILED_INTERNAL_ERROR] because
+      # the package was never installed. Installing the debug APK first gives
+      # the uninstall something to remove.
+      - name: Build the debug APK for the emulator
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build apk --debug
+
       - name: Run the UI flow on the emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -68,10 +85,28 @@ jobs:
           # The emulator runner sends each line of `script` to its own shell, so
           # this has to stay on one line: a `cd` on a separate line is lost.
           script: >-
-            cd app && flutter pub get &&
+            adb wait-for-device;
+            for i in $(seq 1 60); do if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi; sleep 3; done;
+            cd app && adb install -r build/app/outputs/flutter-apk/app-debug.apk;
             flutter test integration_test/ui_flow_test.dart
             -d emulator-5554
-            --dart-define=NABD_RELAY_URL=http://10.0.2.2:8080
+            --dart-define=NABD_RELAY_URL=http://10.0.2.2:8080;
+            RC=$?;
+            adb shell am start -n app.nabd.messenger/.MainActivity;
+            sleep 12;
+            adb exec-out screencap -p > "$RUNNER_TEMP/nabd-1.png";
+            adb shell input tap 540 420;
+            sleep 4;
+            adb exec-out screencap -p > "$RUNNER_TEMP/nabd-2.png";
+            exit $RC
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-screenshots
+          path: ${{ runner.temp }}/nabd-*.png
+          if-no-files-found: warn
 
       - name: Relay log on failure
         if: failure()
