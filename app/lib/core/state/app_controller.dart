@@ -138,6 +138,12 @@ class AppController extends Notifier<AppState> {
   static const FlutterSecureStorage _secure = FlutterSecureStorage();
   static const String _seedKey = 'nabd.master_seed';
   static const String _pinKey = 'nabd.pin_hash';
+
+  /// How many wrong PINs have been tried, and until when tries are refused.
+  /// Kept in secure storage so closing the app is not a way to reset the count.
+  static const String _pinFailuresKey = 'nabd.pin_failures';
+  static const String _pinLockedUntilKey = 'nabd.pin_locked_until';
+
   static const String _duressKey = 'nabd.duress_hash';
   static const String _decoyKey = 'nabd.decoy_persona';
   static const String _localeKey = 'nabd.locale';
@@ -267,6 +273,32 @@ class AppController extends Notifier<AppState> {
     await _afterUnlock();
   }
 
+  /// The wait left on the lock, if any. Shown on the lock screen.
+  Future<Duration> lockoutRemaining() async {
+    final until = int.tryParse(await _secure.read(key: _pinLockedUntilKey) ?? '');
+    if (until == null) return Duration.zero;
+    final left = DateTime.fromMillisecondsSinceEpoch(until).difference(DateTime.now());
+    return left.isNegative ? Duration.zero : left;
+  }
+
+  /// Counts one wrong PIN and returns the wait it earned, if any.
+  Future<Duration> _noteWrongPin() async {
+    final failures = (int.tryParse(await _secure.read(key: _pinFailuresKey) ?? '') ?? 0) + 1;
+    await _secure.write(key: _pinFailuresKey, value: '$failures');
+    final wait = pinWaitForFailures(failures);
+    if (wait == Duration.zero) return wait;
+    await _secure.write(
+      key: _pinLockedUntilKey,
+      value: '${DateTime.now().add(wait).millisecondsSinceEpoch}',
+    );
+    return wait;
+  }
+
+  Future<void> _clearWrongPins() async {
+    await _secure.delete(key: _pinFailuresKey);
+    await _secure.delete(key: _pinLockedUntilKey);
+  }
+
   /// Opens the app when a lock is set.
   Future<bool> unlock(String pin) async {
     final stored = await _secure.read(key: _pinKey);
@@ -277,6 +309,13 @@ class AppController extends Notifier<AppState> {
       // why.
       state = state.copyWith(
         error: 'the app lock is set but its key is missing on this phone',
+      );
+      return false;
+    }
+    final waiting = await lockoutRemaining();
+    if (waiting > Duration.zero) {
+      state = state.copyWith(
+        error: 'too many wrong PINs: try again in ${waiting.inSeconds}s',
       );
       return false;
     }
@@ -291,12 +330,22 @@ class AppController extends Notifier<AppState> {
       // Switch first, then mark ready: the real personas must never be on screen
       // for even one frame after a duress unlock.
       await switchPersona(decoyIndex);
+      await _clearWrongPins();
       state = state.copyWith(status: AppStatus.ready, space: UnlockSpace.decoy, clearError: true);
       await _afterUnlock();
       return true;
     }
     final candidate = pinHash(pin, salt);
-    if (candidate != stored) return false;
+    if (candidate != stored) {
+      final wait = await _noteWrongPin();
+      state = state.copyWith(
+        error: wait > Duration.zero
+            ? 'too many wrong PINs: try again in ${wait.inSeconds}s'
+            : 'wrong PIN',
+      );
+      return false;
+    }
+    await _clearWrongPins();
     state = state.copyWith(status: AppStatus.ready, space: UnlockSpace.real, clearError: true);
     await _afterUnlock();
     return true;

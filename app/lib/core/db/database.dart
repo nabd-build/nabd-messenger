@@ -10,7 +10,7 @@ import 'package:sqflite_sqlcipher/sqflite.dart';
 import '../models/models.dart';
 
 /// Schema version. Bumped only with a migration in [_migrate].
-const int nabdSchemaVersion = 3;
+const int nabdSchemaVersion = 4;
 
 const String _schema = '''
 CREATE TABLE personas (
@@ -127,11 +127,12 @@ CREATE TABLE parked_envelopes (
   parked_at INTEGER NOT NULL
 );
 CREATE TABLE sender_keys (
+  persona_index INTEGER NOT NULL DEFAULT 0,
   group_id TEXT NOT NULL,
   sender_identity TEXT NOT NULL,
   state TEXT NOT NULL,
   updated_at INTEGER NOT NULL,
-  PRIMARY KEY (group_id, sender_identity)
+  PRIMARY KEY (persona_index, group_id, sender_identity)
 );
 CREATE TABLE groups (
   id TEXT PRIMARY KEY,
@@ -169,6 +170,7 @@ CREATE TABLE capsules (
 );
 CREATE TABLE checkins (
   id TEXT PRIMARY KEY,
+  persona_index INTEGER NOT NULL DEFAULT 0,
   deadline_at INTEGER NOT NULL,
   contacts TEXT NOT NULL DEFAULT '[]',
   note TEXT NOT NULL DEFAULT '',
@@ -296,6 +298,33 @@ CREATE TABLE mesh_bundles (
 )''');
       await db.execute('CREATE INDEX mesh_bundles_recipient ON mesh_bundles(recipient)');
       await db.execute('CREATE INDEX mesh_bundles_expiry ON mesh_bundles(expires_at)');
+    }
+    if (from < 4) {
+      // Group keys and check-ins were not tied to a persona, so a decoy space
+      // could read the real one's group chains and check-ins. Rows that are
+      // already there belong to the first persona, which is where they were
+      // written from.
+      await db.execute('''
+CREATE TABLE IF NOT EXISTS sender_keys_v4 (
+  persona_index INTEGER NOT NULL DEFAULT 0,
+  group_id TEXT NOT NULL,
+  sender_identity TEXT NOT NULL,
+  state TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (persona_index, group_id, sender_identity)
+)''');
+      await db.execute(
+        'INSERT OR REPLACE INTO sender_keys_v4(persona_index, group_id, sender_identity, state, updated_at) '
+        'SELECT 0, group_id, sender_identity, state, updated_at FROM sender_keys',
+      );
+      await db.execute('DROP TABLE sender_keys');
+      await db.execute('ALTER TABLE sender_keys_v4 RENAME TO sender_keys');
+      final checkinColumns = await db.rawQuery('PRAGMA table_info(checkins)');
+      final hasPersona = checkinColumns.any((c) => c['name'] == 'persona_index');
+      if (!hasPersona) {
+        await db.execute('ALTER TABLE checkins ADD COLUMN persona_index INTEGER NOT NULL DEFAULT 0');
+      }
+      await db.execute('CREATE INDEX IF NOT EXISTS checkins_persona ON checkins(persona_index, deadline_at)');
     }
     if (from < 3) {
       // A message that could not be read used to be dropped on the floor. Now
@@ -846,6 +875,7 @@ WHERE ch.persona_index = ?
   // ------------------------------------------------------------ sender keys
 
   Future<void> saveSenderKey({
+    required int personaIndex,
     required String groupId,
     required String senderIdentity,
     required String state,
@@ -853,6 +883,7 @@ WHERE ch.persona_index = ?
       db.insert(
         'sender_keys',
         <String, Object?>{
+          'persona_index': personaIndex,
           'group_id': groupId,
           'sender_identity': senderIdentity,
           'state': state,
@@ -861,11 +892,11 @@ WHERE ch.persona_index = ?
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
 
-  Future<String?> senderKey(String groupId, String senderIdentity) async {
+  Future<String?> senderKey(int personaIndex, String groupId, String senderIdentity) async {
     final rows = await db.query(
       'sender_keys',
-      where: 'group_id = ? AND sender_identity = ?',
-      whereArgs: <Object?>[groupId, senderIdentity],
+      where: 'persona_index = ? AND group_id = ? AND sender_identity = ?',
+      whereArgs: <Object?>[personaIndex, groupId, senderIdentity],
       limit: 1,
     );
     return rows.isEmpty ? null : rows.first['state'] as String?;
@@ -936,10 +967,10 @@ WHERE ch.persona_index = ?
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
 
-  Future<List<Map<String, Object?>>> openCheckins(DateTime now) => db.query(
+  Future<List<Map<String, Object?>>> openCheckins(int personaIndex, DateTime now) => db.query(
         'checkins',
-        where: 'confirmed_at IS NULL AND released_at IS NULL AND deadline_at > ?',
-        whereArgs: <Object?>[now.millisecondsSinceEpoch],
+        where: 'persona_index = ? AND confirmed_at IS NULL AND released_at IS NULL AND deadline_at > ?',
+        whereArgs: <Object?>[personaIndex, now.millisecondsSinceEpoch],
         orderBy: 'deadline_at ASC',
       );
 
@@ -950,23 +981,29 @@ WHERE ch.persona_index = ?
         whereArgs: <Object?>[id],
       );
 
-  Future<Map<String, Object?>?> checkin(String id) async {
-    final rows = await db.query('checkins', where: 'id = ?', whereArgs: <Object?>[id], limit: 1);
+  Future<Map<String, Object?>?> checkin(int personaIndex, String id) async {
+    final rows = await db.query(
+      'checkins',
+      where: 'persona_index = ? AND id = ?',
+      whereArgs: <Object?>[personaIndex, id],
+      limit: 1,
+    );
     return rows.isEmpty ? null : rows.first;
   }
 
   /// Check-ins still waiting for an answer, whether or not the deadline passed.
-  Future<List<Map<String, Object?>>> activeCheckins() => db.query(
+  Future<List<Map<String, Object?>>> activeCheckins(int personaIndex) => db.query(
         'checkins',
-        where: 'confirmed_at IS NULL AND released_at IS NULL',
+        where: 'persona_index = ? AND confirmed_at IS NULL AND released_at IS NULL',
+        whereArgs: <Object?>[personaIndex],
         orderBy: 'deadline_at ASC',
       );
 
   /// Check-ins whose deadline has passed and that nobody confirmed.
-  Future<List<Map<String, Object?>>> dueCheckins(DateTime now) => db.query(
+  Future<List<Map<String, Object?>>> dueCheckins(int personaIndex, DateTime now) => db.query(
         'checkins',
-        where: 'confirmed_at IS NULL AND released_at IS NULL AND deadline_at <= ?',
-        whereArgs: <Object?>[now.millisecondsSinceEpoch],
+        where: 'persona_index = ? AND confirmed_at IS NULL AND released_at IS NULL AND deadline_at <= ?',
+        whereArgs: <Object?>[personaIndex, now.millisecondsSinceEpoch],
         orderBy: 'deadline_at ASC',
       );
 

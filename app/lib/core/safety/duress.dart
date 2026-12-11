@@ -57,3 +57,20 @@ int decoyPersonaIndex(Iterable<int> usedIndexes) {
   if (usedIndexes.isEmpty) return 100;
   return usedIndexes.reduce(math.max) + 1;
 }
+
+/// How many wrong PINs are free before a wait starts, and how the wait grows:
+/// thirty seconds, doubling, up to fifteen minutes. Kept next to the PIN rules
+/// so the lock screen, the controller and the tests read one number.
+const int pinFreeAttempts = 5;
+const Duration pinFirstWait = Duration(seconds: 30);
+const Duration pinLongestWait = Duration(minutes: 15);
+
+/// The wait earned after [failures] wrong PINs in a row.
+Duration pinWaitForFailures(int failures) {
+  if (failures <= pinFreeAttempts) return Duration.zero;
+  final int step = failures - pinFreeAttempts - 1;
+  final int seconds = pinFirstWait.inSeconds * (1 << (step > 5 ? 5 : step));
+  return Duration(
+    seconds: seconds > pinLongestWait.inSeconds ? pinLongestWait.inSeconds : seconds,
+  );
+}

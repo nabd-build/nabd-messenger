@@ -1,4 +1,8 @@
-// The app lock: a PIN pad, nothing else. No hints, no recovery here.
+// The app lock: a PIN pad, nothing else. No hints, no recovery here. After
+// too many wrong PINs it says how long the wait is, and the pad stops taking
+// digits until it is over.
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -16,8 +20,39 @@ class LockScreen extends ConsumerStatefulWidget {
 class _LockScreenState extends ConsumerState<LockScreen> {
   String _pin = '';
   bool _error = false;
+  Duration _wait = Duration.zero;
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refreshWait());
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  /// Reads the wait left on the lock and keeps a one-second ticker running
+  /// while it lasts, so the countdown on screen is the real one.
+  Future<void> _refreshWait() async {
+    final left = await ref.read(appControllerProvider.notifier).lockoutRemaining();
+    if (!mounted) return;
+    setState(() => _wait = left);
+    if (left > Duration.zero) {
+      _ticker ??= Timer.periodic(const Duration(seconds: 1), (Timer _) {
+        unawaited(_refreshWait());
+      });
+    } else {
+      _ticker?.cancel();
+      _ticker = null;
+    }
+  }
 
   Future<void> _submit() async {
+    if (_wait > Duration.zero) return;
     final ok = await ref.read(appControllerProvider.notifier).unlock(_pin);
     if (!mounted) return;
     if (!ok) {
@@ -25,10 +60,12 @@ class _LockScreenState extends ConsumerState<LockScreen> {
         _error = true;
         _pin = '';
       });
+      await _refreshWait();
     }
   }
 
   void _tap(String digit) {
+    if (_wait > Duration.zero) return;
     setState(() {
       _error = false;
       if (_pin.length < 12) _pin += digit;
@@ -56,9 +93,15 @@ class _LockScreenState extends ConsumerState<LockScreen> {
               Text(l10n.enterPin, style: theme.textTheme.titleLarge),
               const SizedBox(height: 8),
               Text(
-                _error ? l10n.wrongPin : '•' * _pin.length,
+                _wait > Duration.zero
+                    ? 'too many wrong PINs: try again in ${_wait.inSeconds}s'
+                    : _error
+                        ? l10n.wrongPin
+                        : '•' * _pin.length,
                 style: theme.textTheme.titleMedium?.copyWith(
-                  color: _error ? theme.colorScheme.error : theme.colorScheme.onSurfaceVariant,
+                  color: _error || _wait > Duration.zero
+                      ? theme.colorScheme.error
+                      : theme.colorScheme.onSurfaceVariant,
                   letterSpacing: 8,
                 ),
               ),

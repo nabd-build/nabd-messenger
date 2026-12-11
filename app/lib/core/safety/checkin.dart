@@ -83,6 +83,7 @@ class CheckinService {
   }) async {
     final id = newNabdId();
     await db.insertCheckin(<String, Object?>{
+      'persona_index': personaIndex,
       'id': id,
       'deadline_at': deadline.millisecondsSinceEpoch,
       'contacts': jsonEncode(contacts),
@@ -95,13 +96,13 @@ class CheckinService {
 
   /// Every check-in still waiting for an answer, soonest deadline first.
   Future<List<Checkin>> active() async {
-    final rows = await db.activeCheckins();
+    final rows = await db.activeCheckins(personaIndex);
     return rows.map(Checkin.fromRow).toList();
   }
 
   /// The user is safe. A confirmed check-in never releases, even when late.
   Future<bool> confirm(String id) async {
-    final row = await db.checkin(id);
+    final row = await db.checkin(personaIndex, id);
     if (row == null) return false;
     if (row['confirmed_at'] != null || row['released_at'] != null) return false;
     await db.confirmCheckin(id);
@@ -112,7 +113,7 @@ class CheckinService {
   /// released. Safe to call on a timer: a released check-in is never sent twice.
   Future<int> releaseDue({DateTime? now}) async {
     final at = now ?? DateTime.now();
-    final due = await db.dueCheckins(at);
+    final due = await db.dueCheckins(personaIndex, at);
     var released = 0;
     for (final row in due) {
       final note = (row['note'] as String? ?? '').trim();

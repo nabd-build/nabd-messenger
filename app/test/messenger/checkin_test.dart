@@ -84,7 +84,7 @@ void main() {
     expect(await bob.messenger.pollOnce(), 0);
     expect(await alice.checkin.active(), isEmpty);
 
-    final row = await alice.db.checkin(id);
+    final row = await alice.db.checkin(0, id);
     expect(row?['released_at'], isNotNull);
   }, skip: hasRelay ? false : 'set NABD_TEST_RELAY to run this against a live relay');
 

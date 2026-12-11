@@ -303,3 +303,17 @@ Every choice made without asking the user, and why. Newest last.
     hand out a bundle the identity never vouched for. Both now cover a version
     prefix and the thing they sign. The relays accept the bare forms for one
     release, because an installed app cannot re-sign what it already sent.
+
+59. **A guessed PIN costs time.** The app lock took guesses as fast as a finger
+    could tap. Five wrong PINs are free, then the lock refuses for thirty
+    seconds, doubling to fifteen minutes and staying there; the count and the
+    lockout time are in secure storage, so closing the app is not a reset, and a
+    correct PIN clears them. The wait is inside the app, which is worth saying
+    plainly: somebody who copies the encrypted database and attacks it elsewhere
+    is slowed only by the PIN hash, which is what the Argon2id work on backups
+    is for.
+60. **A decoy space gets its own group keys and check-ins.** Sender keys and
+    check-ins were stored per device, not per persona, so the decoy space could
+    read the real one's group chains and check-ins. Schema 4 puts the persona in
+    both tables, existing rows going to persona 0, the persona in use when they
+    were written.
