@@ -26,11 +26,11 @@ class _FakeRelay extends RelayClient {
 
   final List<RelayEnvelope> waiting = <RelayEnvelope>[];
   final List<String> acked = <String>[];
+  int sent = 0;
 
   void put(Uint8List ciphertext, {String from = '', String id = ''}) {
-    final n = waiting.length + 1;
     waiting.add(RelayEnvelope(
-      id: id.isEmpty ? 'env-$n' : id,
+      id: id.isEmpty ? 'env-${++sent}' : id,
       from: from,
       ciphertext: ciphertext,
       createdAt: DateTime.now(),
@@ -279,5 +279,37 @@ void main() {
     expect(await messenger.parkedCount(), 0);
     expect((await db.message('m-1'))?.body, 'salam');
     expect(envelope.chatId, 'c-1');
+  });
+
+  test('a re-serialised copy of the same message is dropped without a fuss', () async {
+    // S9: same first message, same content, keys written in another order, so
+    // the bytes differ. Hashing the bytes used to let this through to the
+    // ratchet, where it failed and read as an unreadable message; for an init
+    // it also meant a re-serialised replay got past the dedupe and was only
+    // stopped by the session check.
+    final envelope = await _init(
+      from: alice,
+      to: bob,
+      bundle: bobBundle,
+      payload: <String, dynamic>{'k': 'text', 'b': 'once', 'c': 'c-dup', 'i': 'm-dup'},
+    );
+    relay.put(envelope.encode(), from: alice.identity);
+    expect(await messenger.pollOnce(), 1);
+
+    final json = envelope.toJson();
+    final reordered = <String, dynamic>{};
+    for (final key in json.keys.toList().reversed) {
+      reordered[key] = json[key];
+    }
+    final again = Uint8List.fromList(utf8.encode(jsonEncode(reordered)));
+    expect(again, isNot(equals(envelope.encode())), reason: 'the bytes really are different');
+    relay.put(again, from: alice.identity);
+
+    expect(await messenger.pollOnce(), 0);
+    expect(relay.acked, hasLength(2), reason: 'the copy is acked so it stops coming back');
+    expect(await messenger.parkedCount(), 0, reason: 'a copy is not an unreadable message');
+    await Future<void>.delayed(Duration.zero);
+    expect(events.whereType<MessengerError>(), isEmpty);
+    expect((await db.message('m-dup'))?.body, 'once');
   });
 }

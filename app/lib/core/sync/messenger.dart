@@ -5,7 +5,6 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart' as c;
 
 import '../call/call_signals.dart';
 import '../crypto/bytes.dart';
@@ -720,25 +719,39 @@ class MessengerService {
       final envelopes = await relay.fetchEnvelopes(limit: limit);
       final acked = <String>[];
       for (final envelope in envelopes) {
-        // Two copies of the same sealed envelope can reach us under different
-        // relay ids. They are byte-identical, so the second copy would fail the
-        // ratchet's authentication and surface as "could not read a message".
-        // Fingerprint the bytes and drop a repeat silently.
-        final fingerprint = 'sha256:${c.sha256.convert(envelope.ciphertext)}';
-        if (await db.hasSeenEnvelope(envelope.id) || await db.hasSeenEnvelope(fingerprint)) {
+        if (await db.hasSeenEnvelope(envelope.id)) {
+          acked.add(envelope.id);
+          continue;
+        }
+
+        // Two copies of the same message can reach us under different relay
+        // ids, and the same message re-encoded with its keys in another order
+        // is different bytes. Name it by what it says, not by how it was
+        // serialised, so both copies are recognised and dropped silently
+        // instead of failing in the ratchet and reading as an unreadable
+        // message.
+        final WireEnvelope wire;
+        try {
+          wire = WireEnvelope.decode(envelope.ciphertext);
+        } on FormatException catch (e) {
+          await _park(envelope, error: e.message, ciphertext: b64u(envelope.ciphertext));
+          acked.add(envelope.id);
+          continue;
+        }
+        final fingerprint = wire.dedupeKey();
+        if (await db.hasSeenEnvelope(fingerprint)) {
           acked.add(envelope.id);
           continue;
         }
 
         final OpenedEnvelope opened;
         try {
-          final wire = WireEnvelope.decode(envelope.ciphertext);
           opened = await sessions.open(wire, relaySender: envelope.from);
         } on FormatException catch (e) {
           // Malformed, unsigned, wrongly signed, replayed or re-addressed: no
           // amount of retrying turns these bytes into a message, so keep them
           // where the reason can be read and stop asking the relay for them.
-          await _park(envelope, error: e.message, ciphertext: b64u(envelope.ciphertext));
+          await _park(envelope, error: e.message, ciphertext: b64u(envelope.ciphertext), fingerprint: fingerprint);
           acked.add(envelope.id);
           continue;
         } on Object catch (e) {
@@ -747,7 +760,7 @@ class MessengerService {
             // Leave it on the relay and try again next poll.
             continue;
           }
-          await _park(envelope, error: '$e', ciphertext: b64u(envelope.ciphertext));
+          await _park(envelope, error: '$e', ciphertext: b64u(envelope.ciphertext), fingerprint: fingerprint);
           await db.clearEnvelopeAttempts(envelope.id);
           acked.add(envelope.id);
           continue;
@@ -786,7 +799,12 @@ class MessengerService {
     return handled;
   }
 
-  Future<void> _park(RelayEnvelope envelope, {required String error, required String ciphertext}) async {
+  Future<void> _park(
+    RelayEnvelope envelope, {
+    required String error,
+    required String ciphertext,
+    String fingerprint = '',
+  }) async {
     await db.parkEnvelope(
       id: envelope.id,
       fromIdentity: envelope.from,
@@ -794,7 +812,7 @@ class MessengerService {
       ciphertext: ciphertext,
     );
     await db.markEnvelopeSeen(envelope.id);
-    await db.markEnvelopeSeen('sha256:${c.sha256.convert(envelope.ciphertext)}');
+    if (fingerprint.isNotEmpty) await db.markEnvelopeSeen(fingerprint);
     _events.add(MessengerError('a message could not be read: $error'));
   }
 

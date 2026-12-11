@@ -72,6 +72,21 @@ class WireEnvelope {
 
   Uint8List encode() => Uint8List.fromList(utf8.encode(jsonEncode(toJson())));
 
+  /// A stable name for this envelope, independent of how it was serialised.
+  ///
+  /// Hashing the transport bytes was not enough: the same message re-encoded
+  /// with its keys in another order is different bytes, so a repeat got past
+  /// the dedupe and only failed later in the ratchet. This key is built from
+  /// the fields that identify the message itself, so a re-serialised copy is
+  /// recognised as the copy it is.
+  String dedupeKey() {
+    final header = ratchet.header;
+    if (type == WireType.init) {
+      return 'init:$from\n${dhIdentity ?? ''}\n${ephemeral ?? ''}';
+    }
+    return 'msg:$from\n${b64u(header.dh)}\n${header.count}\n${b64u(ratchet.nonce)}';
+  }
+
   static WireEnvelope decode(Uint8List bytes) {
     final json = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
     final version = (json['v'] as num?)?.toInt() ?? 0;

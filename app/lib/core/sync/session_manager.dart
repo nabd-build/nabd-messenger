@@ -6,7 +6,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart' as c;
 
 import '../crypto/bytes.dart';
 import '../crypto/double_ratchet.dart';
@@ -259,7 +258,8 @@ class SessionManager {
         throw const FormatException('init envelope carries the wrong identity keys');
       }
       // A captured init replayed later would otherwise reset a live session.
-      final initFingerprint = 'init:${b64u(c.sha256.convert(utf8Bytes('$peer\n$dhIdentity\n$ephemeral')).bytes)}';
+      // The same name polling uses for a repeat, so one init is one init.
+      final initFingerprint = envelope.dedupeKey();
       if (await db.hasSeenEnvelope(initFingerprint)) {
         throw const FormatException('this init envelope has already been used');
       }

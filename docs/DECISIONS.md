@@ -259,3 +259,11 @@ Every choice made without asking the user, and why. Newest last.
     receipt only on a message of ours. A chat id nobody has seen yet is still
     accepted, because the sender is the one who named it and it is created for
     that sender alone.
+53. **A message is named by what it says, not by its bytes.** Repeat detection
+    hashed the sealed envelope as it arrived, so the same message re-encoded
+    with its JSON keys in another order looked new, went to the ratchet, failed
+    there, and surfaced as an unreadable message; for a first message it also
+    meant a re-serialised replay only met the session check. The name is now
+    built from the fields that identify the message: sender, ratchet key,
+    counter and nonce, and for an init the sender's DH and ephemeral keys. One
+    name, used by polling and by the session layer.
