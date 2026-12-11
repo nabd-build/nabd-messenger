@@ -118,6 +118,7 @@ class CallController extends ChangeNotifier {
     required this.selfIdentity,
     required this.sendSignal,
     required this.mediaFactory,
+    this.trace,
     required this.ice,
     this.ringTimeout = const Duration(seconds: 40),
     this.connectTimeout = const Duration(seconds: 25),
@@ -132,6 +133,11 @@ class CallController extends ChangeNotifier {
   final CallSignalSender sendSignal;
   /// Builds the audio side of a call.
   final CallMediaFactory mediaFactory;
+
+  /// Where the steps of a call are reported, when somebody is watching. The
+  /// self test wires this to its log so a call that hangs names the step it
+  /// hung in instead of running out one long timeout.
+  final void Function(String step)? trace;
 
   /// Reads the ICE servers to use.
   final IceConfigLoader ice;
@@ -186,13 +192,17 @@ class CallController extends ChangeNotifier {
       final media = mediaFactory();
       _media = media;
       _wireMedia(media, chatId: chat.id, callId: callId);
+      trace?.call('media engine attached');
       final iceConfig = await ice();
       _set(_state.copyWith(relayed: iceConfig.turnConfigured));
+      trace?.call('ice config ready (turn=${iceConfig.turnConfigured})');
       final offer = await media.createOffer(iceConfig);
+      trace?.call('offer created (${offer.length} chars of sdp)');
       await _send(chat.id, callId, CallSignal.offer, <String, dynamic>{
         'sdp': offer,
         'turn': iceConfig.turnConfigured,
       });
+      trace?.call('offer posted to the relay');
       _descriptionSent = true;
       await _flushLocalCandidates();
       await media.setSpeaker(true);
@@ -219,10 +229,13 @@ class CallController extends ChangeNotifier {
       _wireMedia(media, chatId: chatId, callId: callId);
       final iceConfig = await ice();
       _set(_state.copyWith(relayed: iceConfig.turnConfigured));
+      trace?.call('callee: ice config ready');
       final answer = await media.acceptOffer(iceConfig, offer);
+      trace?.call('callee: answer created');
       _remoteDescriptionSet = true;
       await _flushCandidates();
       await _send(chatId, callId, CallSignal.answer, <String, dynamic>{'sdp': answer});
+      trace?.call('callee: answer posted to the relay');
       _descriptionSent = true;
       await _flushLocalCandidates();
       await media.setSpeaker(true);

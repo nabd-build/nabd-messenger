@@ -68,6 +68,12 @@ class CallSelfTest {
   final String relayUrl;
   final Duration networkTimeout;
 
+  /// How long one step may take before it is named as the step that failed.
+  /// Short on purpose: a hang is the thing being looked for, so waiting four
+  /// minutes to say "something" is worse than waiting forty-five seconds to say
+  /// which step.
+  static const Duration stepTimeout = Duration(seconds: 45);
+
   /// Where each stage is printed. Defaults to the device log.
   final void Function(String line)? log;
 
@@ -130,10 +136,12 @@ class CallSelfTest {
         log: emit,
       );
 
-      await peerA.start();
-      await peerB.start();
+      await _step('Published A', peerA.start);
+      await _step('Published B', peerB.start);
       stage('Identities', true, 'two identities published their prekey bundles');
 
+      mediaA.onTrace = (String step) => emit('NABD-CALL step A: $step');
+      mediaB.onTrace = (String step) => emit('NABD-CALL step B: $step');
       caller = CallController(
         db: dbA,
         selfIdentity: alice.identity,
@@ -142,6 +150,7 @@ class CallSelfTest {
         ice: () async => IceConfig.stunOnly,
         ringTimeout: const Duration(seconds: 30),
         connectTimeout: const Duration(seconds: 25),
+        trace: (String step) => emit('NABD-CALL step A: $step'),
       );
       callee = CallController(
         db: dbB,
@@ -151,6 +160,7 @@ class CallSelfTest {
         ice: () async => IceConfig.stunOnly,
         ringTimeout: const Duration(seconds: 30),
         connectTimeout: const Duration(seconds: 25),
+        trace: (String step) => emit('NABD-CALL step B: $step'),
       );
 
       // Poll both sides the way the app does while a call is live.
@@ -161,25 +171,31 @@ class CallSelfTest {
         if (running) unawaited(peerB.poll(caller!));
       }));
 
-      await caller.dial(Chat(
-        id: chatId,
-        personaIndex: 0,
-        kind: 'direct',
-        peerIdentity: bob.identity,
-        title: 'Self test callee',
-        createdAt: DateTime.now(),
-      ));
+      await _step('Dialled', () => caller!.dial(Chat(
+            id: chatId,
+            personaIndex: 0,
+            kind: 'direct',
+            peerIdentity: bob.identity,
+            title: 'Self test callee',
+            createdAt: DateTime.now(),
+          )));
       stage('Dialled', caller.state.phase == CallPhase.dialing, 'offer sealed and posted to the relay');
 
-      await _waitFor(() => callee!.state.phase == CallPhase.ringing, networkTimeout);
+      await _step(
+        'Rang',
+        () => _waitFor(() => callee!.state.phase == CallPhase.ringing, stepTimeout),
+      );
       stage('Rang', true, 'the other identity rang from the signal it read out of the relay');
 
-      await callee.accept();
+      await _step('Answered', () => callee!.accept());
       stage('Answered', callee.state.phase == CallPhase.connecting, 'answer sealed and posted back');
 
-      await _waitFor(
-        () => caller!.state.phase == CallPhase.connected && callee!.state.phase == CallPhase.connected,
-        networkTimeout,
+      await _step(
+        'Connected',
+        () => _waitFor(
+          () => caller!.state.phase == CallPhase.connected && callee!.state.phase == CallPhase.connected,
+          stepTimeout,
+        ),
       );
       stage(
         'Connected',
@@ -238,6 +254,15 @@ class CallSelfTest {
       relayB.close();
       await dbA.close();
       await dbB.close();
+    }
+  }
+
+  /// Runs one step, and if it does not finish in [stepTimeout] says so by name.
+  Future<void> _step(String name, Future<void> Function() body) async {
+    try {
+      await body().timeout(stepTimeout);
+    } on TimeoutException {
+      throw TimeoutException('step "$name" did not finish in ${stepTimeout.inSeconds}s');
     }
   }
 

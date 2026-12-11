@@ -70,6 +70,9 @@ abstract class CallMediaEngine {
 
 /// The real engine: WebRTC with an audio-only stream.
 class WebRtcCallMedia implements CallMediaEngine {
+  /// Where the device steps are reported, when somebody is watching.
+  void Function(String step)? onTrace;
+
   rtc.RTCPeerConnection? _pc;
   rtc.MediaStream? _stream;
   bool _closed = false;
@@ -83,6 +86,7 @@ class WebRtcCallMedia implements CallMediaEngine {
   Future<rtc.RTCPeerConnection> _open(IceConfig ice) async {
     final existing = _pc;
     if (existing != null) return existing;
+    onTrace?.call('opening a peer connection');
     final pc = await rtc.createPeerConnection(<String, dynamic>{
       'iceServers': ice.servers,
       'sdpSemantics': 'unified-plan',
@@ -110,7 +114,9 @@ class WebRtcCallMedia implements CallMediaEngine {
       onLinkState?.call(mapped);
     };
     _pc = pc;
+    onTrace?.call('peer connection open, capturing the microphone');
     await _openMicrophone(pc);
+    onTrace?.call('microphone captured');
     return pc;
   }
 

@@ -79,8 +79,13 @@ jobs:
             adb logcat -c;
             timeout 600 flutter test integration_test/call_test.dart -d emulator-5554 2>&1 | tee "$RUNNER_TEMP/call.log";
             RC=${PIPESTATUS[0]};
-            adb logcat -d > "$RUNNER_TEMP/logcat-call.txt";
             exit $RC
+
+      # Unconditional, and outside the emulator step, because a run that dies
+      # inside that step is exactly the run whose device log is needed.
+      - name: Keep the device log
+        if: always()
+        run: adb logcat -d -v threadtime > "$RUNNER_TEMP/logcat-call.txt" || true
 
       - name: Keep the call log
         if: always()

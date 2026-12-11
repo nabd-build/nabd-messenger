@@ -36,7 +36,10 @@ void main() {
         'bytesSent=${report.bytesSent} bytesReceived=${report.bytesReceived}');
 
     final failures = report.stages.where((CallStage s) => !s.ok).map((CallStage s) => '${s.label}: ${s.detail}').join('; ');
+    final firstFailure = report.stages.where((CallStage s) => !s.ok).map((CallStage s) => s.label).firstOrNull;
+    // ignore: avoid_print
+    print('NABD-CALL first failing marker: ${firstFailure ?? 'none'}');
     expect(report.connected, isTrue, reason: 'the call never connected');
     expect(failures, isEmpty, reason: failures);
-  }, timeout: const Timeout(Duration(minutes: 4)));
+  }, timeout: const Timeout(Duration(minutes: 8)));
 }
