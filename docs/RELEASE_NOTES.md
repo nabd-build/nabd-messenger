@@ -1,5 +1,23 @@
 # Nabd 0.5.0
 
+Built by CI from tag `v0.5.0` (commit `4ee73b5`), signed with the project's
+release key, certificate SHA-256
+`91:CA:59:33:F9:1A:1B:0E:C6:84:F6:74:D9:06:E8:7D:E5:E2:73:1A:AF:5C:B2:7B:91:1D:C2:12:CB:AA:25:B3`
+(`CN=Nabd`, valid to 2054-04-27), verified from the downloaded APK by reading
+its v2 signature block. Release page:
+https://github.com/nabd-build/nabd-messenger/releases/tag/v0.5.0
+
+| Asset | Bytes | sha256 |
+| --- | --- | --- |
+| `app-arm64-v8a-release.apk` | 26,580,227 | `9a9c2d604145e784c6929501af7dc647acacd46ca8825e220b45f0446742d209` |
+| `app-armeabi-v7a-release.apk` | 22,918,501 | - |
+| `app-x86_64-release.apk` | 28,433,028 | - |
+| `nabd-universal.apk` | 73,178,498 | `b63442269820ae5cc9aff2bbdfa4c2dddc608702d77bbd80c77233c28dc992c4` |
+
+The same key signed 0.4.0 and later, so this installs over 0.4.2 with no
+uninstall. The arm64 build contains the new default relay string and no
+occurrence of the old placeholder.
+
 The first build whose shipped default relay actually answers, and whose relay
 check tells you what happened.
 
