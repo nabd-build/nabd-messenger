@@ -8,6 +8,11 @@ name: Android emulator
 # request.
 
 on:
+  # TEMPORARY: push trigger so the run can start without a token.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-emulator.yml'
   workflow_dispatch:
 
 permissions:
@@ -84,17 +89,19 @@ jobs:
             adb wait-for-device;
             for i in $(seq 1 60); do if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi; sleep 3; done;
             cd app && adb install -r build/app/outputs/flutter-apk/app-debug.apk;
+            adb shell am start -n app.nabd.messenger/.MainActivity;
+            sleep 10;
+            adb exec-out screencap -p > "$RUNNER_TEMP/nabd-1.png";
+            adb shell dumpsys activity activities > "$RUNNER_TEMP/dumpsys.txt";
+            adb logcat -d -t 600 > "$RUNNER_TEMP/logcat.txt";
+            adb shell pidof app.nabd.messenger > "$RUNNER_TEMP/pid.txt";
             flutter test integration_test/ui_flow_test.dart
             -d emulator-5554
             --dart-define=NABD_RELAY_URL=http://10.0.2.2:8080
             > "$RUNNER_TEMP/ui-flow.log" 2>&1;
             RC=$?;
             cat "$RUNNER_TEMP/ui-flow.log";
-            adb shell am start -n app.nabd.messenger/.MainActivity;
-            sleep 12;
-            adb exec-out screencap -p > "$RUNNER_TEMP/nabd-1.png";
-            adb shell input tap 540 420;
-            sleep 4;
+            sleep 3;
             adb exec-out screencap -p > "$RUNNER_TEMP/nabd-2.png";
             exit $RC
 
@@ -106,6 +113,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pub" && cd "$RUNNER_TEMP/pub"
           cp "$RUNNER_TEMP"/nabd-*.png . 2>/dev/null || true
           cp "$RUNNER_TEMP"/ui-flow.log . 2>/dev/null || true
+          cp "$RUNNER_TEMP"/dumpsys.txt "$RUNNER_TEMP"/logcat.txt "$RUNNER_TEMP"/pid.txt . 2>/dev/null || true
           ls -l
           git init -q
           git config user.name "nabd-build"
