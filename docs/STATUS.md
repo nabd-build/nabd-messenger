@@ -38,6 +38,15 @@ Everything else is L1 or below. No emulator run has ever handed back a screen
 | 14 | Real server (push, rate limits, math) | Partial | L1 | A Cloudflare Worker relay is live and every relay test runs against it: blobs, envelopes, auth. It is still polled by the app, not pushed over WebSocket; rate limits are per-identity token buckets in the Worker. `docs/WORKER.md` documents it. No load test yet. |
 | 15 | CI | Partial | L2 | Live on GitHub: https://github.com/nabd-build/nabd-messenger. First green run 48644928558 on commit 5d23117, all three jobs: Go relay (gofmt, vet, test -race), Flutter app (analyze --fatal-infos, test with coverage), and the client driven end to end against a relay built and started on the runner. The full-history secret scan is clean (gitleaks 8.28.0 over 58 commits, plus a check that the GitLab and Cloudflare tokens never appear in the history), so the blocker for going public is cleared. Not yet L3: the emulator job has not run, and the release job has not produced a signed artifact on a runner. |
 
+## Fixed after the second review
+
+| # | Defect | Level | Evidence |
+| --- | --- | --- | --- |
+| N1 | The group chain advanced its sending key after the await, so two overlapping sends sealed with the same key and nonce, and a forged group message advanced the receiving chain before the tag was checked. | L1 | The sending chain advances before the encryption, and decryption walks forward on a copy that is kept only when the tag verifies. 2 cases in `app/test/crypto/ratchet_commit_test.dart`. |
+| N2 | The Double Ratchet deleted a skipped key and ran the DH ratchet before the tag verified, so a forged header could desync a live session with no key at all. | L1 | Decryption runs on a copy of the whole session and commits it only after the tag verifies; a skipped key is spent only once its message opens. 2 cases in the same file. |
+| N5 | A login signature and a prekey signature were both a bare signature by the same key over 32 bytes, so one could be replayed as the other. | L1 | The login covers `nabd-auth-v1` and the nonce; the signed prekey covers `nabd-spk-v1` and the key. Both relays accept the prefixed form and the bare one for one release, so an installed 0.5.0 app keeps working. |
+| N6 | The wake-up socket carried its token in the query string, and the app lock opened without a PIN when its key was missing. | L1 | The token travels in an Authorization header; the lock now stays shut and says why instead of opening. |
+
 ## Fixed after the first external review
 
 | # | Defect | Level | Evidence |

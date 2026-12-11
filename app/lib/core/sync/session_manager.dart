@@ -91,7 +91,7 @@ class SessionManager {
       opks = await db.preKeys(personaIndex, 'opk', unusedOnly: true);
     }
     final spkPub = b64uDecode(spk['pub'] as String);
-    final signature = await signBytes(keys.signing, spkPub);
+    final signature = await signBytes(keys.signing, spkSigningBytes(spkPub));
     // The X25519 identity is signed together with the signed prekey, so nobody
     // can publish a bundle that claims this identity with a DH key of their own.
     final dhSignature = await signBytes(

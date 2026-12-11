@@ -247,7 +247,12 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "no_challenge", "request a challenge first")
 		return
 	}
-	if req.Nonce != expected || !verifySignature(req.Identity, expected, req.Signature) {
+	// The signature covers "nabd-auth-v1\n<nonce>". Clients from before the
+	// prefix signed the bare nonce, and are still let in for one release so an
+	// installed app does not lose its relay on upgrade day.
+	prefixed := verifySignature(req.Identity, "nabd-auth-v1\n"+expected, req.Signature)
+	bare := verifySignature(req.Identity, expected, req.Signature)
+	if req.Nonce != expected || !(prefixed || bare) {
 		writeError(w, http.StatusUnauthorized, "bad_signature", "signature does not verify")
 		return
 	}

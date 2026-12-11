@@ -105,6 +105,23 @@ class RatchetState {
         'max_skip': maxSkip,
       };
 
+  /// Takes on the state of [other], field by field. Used after a message has
+  /// been decrypted on a copy: the copy becomes the session only then.
+  void copyFrom(RatchetState other) {
+    selfKey = other.selfKey;
+    rootKey = other.rootKey;
+    remoteKey = other.remoteKey;
+    sendChain = other.sendChain;
+    recvChain = other.recvChain;
+    sendCount = other.sendCount;
+    recvCount = other.recvCount;
+    previousSendCount = other.previousSendCount;
+    skipped
+      ..clear()
+      ..addAll(other.skipped);
+    maxSkip = other.maxSkip;
+  }
+
   static RatchetState fromJson(Map<String, dynamic> json) => RatchetState(
         selfKey: DhKeyPair.fromJson(json['self'] as Map<String, dynamic>),
         rootKey: b64uDecode(json['root'] as String),
@@ -180,38 +197,49 @@ Future<Uint8List> ratchetDecrypt({
   required List<int> associatedData,
 }) async {
   final header = message.header;
+  final aad = concatBytes([associatedData, header.encode()]);
   final skippedKey = '${b64u(header.dh)}:${header.count}';
-  final cached = state.skipped.remove(skippedKey);
+  final cached = state.skipped[skippedKey];
   if (cached != null) {
     final (key, nonce) = _expandMessageKey(cached);
-    return aeadOpen(
+    final clear = await aeadOpen(
       key: key,
       nonce: nonce,
       sealed: message.ciphertext,
-      aad: concatBytes([associatedData, header.encode()]),
+      aad: aad,
     );
+    // The key is spent only once the message it opened is really that message.
+    state.skipped.remove(skippedKey);
+    return clear;
   }
 
-  final remote = state.remoteKey;
+  // Everything below moves the ratchet: skipping keys, and a whole DH ratchet
+  // when the header names a new key. All of it runs on a copy that is kept only
+  // if the tag verifies, so a forged header cannot desync a live session by
+  // burning the receiving chain and the DH ratchet for nothing.
+  final work = RatchetState.fromJson(jsonDecode(jsonEncode(state.toJson())) as Map<String, dynamic>);
+  final remote = work.remoteKey;
   if (remote == null || !constantTimeEquals(remote, header.dh)) {
-    await _skipMessageKeys(state, header.previousCount);
-    await _dhRatchet(state, header.dh);
+    await _skipMessageKeys(work, header.previousCount);
+    await _dhRatchet(work, header.dh);
   }
-  await _skipMessageKeys(state, header.count);
-  final chain = state.recvChain;
+  await _skipMessageKeys(work, header.count);
+  final chain = work.recvChain;
   if (chain == null) {
     throw StateError('ratchet has no receiving chain');
   }
   final (messageKey, nextChain) = _kdfChain(chain);
-  state.recvChain = nextChain;
-  state.recvCount += 1;
+  work.recvChain = nextChain;
+  work.recvCount += 1;
   final (key, nonce) = _expandMessageKey(messageKey);
-  return aeadOpen(
+  final clear = await aeadOpen(
     key: key,
     nonce: nonce,
     sealed: message.ciphertext,
-    aad: concatBytes([associatedData, header.encode()]),
+    aad: aad,
   );
+  state.copyFrom(work);
+  return clear;
 }
 
 Future<void> _dhRatchet(RatchetState state, Uint8List remoteKey) async {

@@ -128,14 +128,17 @@ Future<GroupMessage> senderKeyEncrypt({
 }) async {
   final (key, nonce) = _derive(state.chainKey);
   final iteration = state.iteration;
+  // Advance before the await, not after. Two sends that overlap would otherwise
+  // both read the same chain key and seal two different messages with the same
+  // key and nonce, which is the one failure a ratchet must never have.
+  state.chainKey = _advance(state.chainKey);
+  state.iteration += 1;
   final sealed = await aeadSeal(
     key: key,
     nonce: nonce,
     plaintext: plaintext,
     aad: senderKeyAad(state.groupId, state.senderIdentity, iteration),
   );
-  state.chainKey = _advance(state.chainKey);
-  state.iteration += 1;
   return GroupMessage(
     groupId: state.groupId,
     senderIdentity: state.senderIdentity,
@@ -156,19 +159,23 @@ Future<Uint8List> senderKeyDecrypt({
   if (message.iteration - state.iteration > state.maxSkip) {
     throw StateError('refusing to skip more than ${state.maxSkip} group messages');
   }
-  while (state.iteration < message.iteration) {
-    state.chainKey = _advance(state.chainKey);
-    state.iteration += 1;
+  // Walk forward on a copy and only keep the walk once the tag verifies, so a
+  // forged message cannot burn the receiving chain.
+  var chainKey = state.chainKey;
+  var iteration = state.iteration;
+  while (iteration < message.iteration) {
+    chainKey = _advance(chainKey);
+    iteration += 1;
   }
-  final (key, nonce) = _derive(state.chainKey);
+  final (key, nonce) = _derive(chainKey);
   final clear = await aeadOpen(
     key: key,
     nonce: nonce,
     sealed: message.ciphertext,
     aad: senderKeyAad(state.groupId, message.senderIdentity, message.iteration),
   );
-  state.chainKey = _advance(state.chainKey);
-  state.iteration += 1;
+  state.chainKey = _advance(chainKey);
+  state.iteration = iteration + 1;
   return clear;
 }
 

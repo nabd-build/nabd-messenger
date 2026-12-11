@@ -290,3 +290,16 @@ Every choice made without asking the user, and why. Newest last.
     own test vector rather than taken from a package. Version 1 files still
     import, and their stated cost is clamped, because a file is not a
     trustworthy place to ask a phone for an unbounded amount of work.
+57. **A ratchet never moves on a message it could not verify.** Both chains
+    advanced before the authentication tag was checked: the group chain advanced
+    its sending key after the await, which let two overlapping sends reuse a key
+    and a nonce, and both ratchets walked forward on a forged header, which
+    could desync a session with no key at all. Sending now advances before the
+    encryption, and receiving does all of its walking on a copy that replaces
+    the session only once the tag verifies.
+58. **Signatures carry the purpose they were made for.** A login signature and a
+    signed prekey were both a bare signature by the identity key over thirty-two
+    bytes, so a captured login could be replayed as a prekey and a relay could
+    hand out a bundle the identity never vouched for. Both now cover a version
+    prefix and the thing they sign. The relays accept the bare forms for one
+    release, because an installed app cannot re-sign what it already sent.

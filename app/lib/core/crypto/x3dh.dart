@@ -87,7 +87,12 @@ class PreKeyBundle {
       return false;
     }
     if (dhIdentitySignature.isEmpty) return false;
-    if (!await verifyBytes(identityKey, signedPreKey, signedPreKeySignature)) return false;
+    // The signed prekey is covered by a prefixed signature. Bundles published
+    // before the prefix existed carry a bare signature over the same key; they
+    // are still accepted for one release, because a client cannot re-sign a
+    // bundle it has already published.
+    final prefixed = await verifyBytes(identityKey, spkSigningBytes(signedPreKey), signedPreKeySignature);
+    if (!prefixed && !await verifyBytes(identityKey, signedPreKey, signedPreKeySignature)) return false;
     return verifyBytes(
       identityKey,
       dhIdentitySigningBytes(dhIdentity: dhIdentity, signedPreKey: signedPreKey),
@@ -95,6 +100,14 @@ class PreKeyBundle {
     );
   }
 }
+
+/// The bytes a bundle's `spk_sig` covers: the signed prekey under a version
+/// prefix, so this signature can never be confused with a login signature or
+/// any other signature by the same key over 32 bytes.
+Uint8List spkSigningBytes(List<int> signedPreKey) => concatBytes(<List<int>>[
+      utf8.encode('nabd-spk-v1'),
+      signedPreKey,
+    ]);
 
 /// The bytes a bundle's `dhi_sig` covers: the X25519 identity key followed by
 /// the signed prekey, under a version prefix.

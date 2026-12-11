@@ -136,7 +136,11 @@ async function handleSession(request, env) {
   if (!row) return err(401, 'no_challenge', 'request a challenge first');
   await env.DB.prepare('DELETE FROM challenges WHERE identity = ?').bind(req.identity).run();
   if (row.expires_at < nowSec()) return err(401, 'no_challenge', 'request a challenge first');
-  if (req.nonce !== row.nonce || !(await verifySignature(req.identity, row.nonce, req.signature))) {
+  // The signature covers "nabd-auth-v1\n<nonce>"; the bare nonce is accepted
+  // for clients from before the prefix, for one release.
+  const prefixed = await verifySignature(req.identity, 'nabd-auth-v1\n' + row.nonce, req.signature);
+  const bare = await verifySignature(req.identity, row.nonce, req.signature);
+  if (req.nonce !== row.nonce || !(prefixed || bare)) {
     return err(401, 'bad_signature', 'signature does not verify');
   }
   const token = randomToken(32);

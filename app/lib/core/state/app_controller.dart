@@ -271,9 +271,14 @@ class AppController extends Notifier<AppState> {
   Future<bool> unlock(String pin) async {
     final stored = await _secure.read(key: _pinKey);
     if (stored == null) {
-      state = state.copyWith(status: AppStatus.ready, space: UnlockSpace.real);
-      await _afterUnlock();
-      return true;
+      // The lock is on but its key is gone (storage wiped, or somebody deleted
+      // the entry). Opening anyway would turn "delete one key" into "no PIN",
+      // which is the wrong way round for a lock, so this stays shut and says
+      // why.
+      state = state.copyWith(
+        error: 'the app lock is set but its key is missing on this phone',
+      );
+      return false;
     }
     final salt = await _secure.read(key: 'nabd.pin_salt') ?? '';
     final duressHash = await _secure.read(key: _duressKey);

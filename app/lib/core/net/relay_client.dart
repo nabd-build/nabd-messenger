@@ -9,7 +9,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
-import 'package:web_socket_channel/web_socket_channel.dart';
+import 'package:web_socket_channel/io.dart';
 
 import '../crypto/bytes.dart';
 import '../crypto/keys.dart';
@@ -152,6 +152,10 @@ class RelayProbe {
 }
 
 /// Talks to one relay.
+/// The prefix the login signature covers. The relay accepts this, and the bare
+/// nonce only for clients from before it was added.
+const String loginSigningPrefix = 'nabd-auth-v1';
+
 class RelayClient {
   RelayClient({
     required this.baseUrl,
@@ -214,7 +218,10 @@ class RelayClient {
     if (challengeResp.statusCode != 200) _fail(challengeResp);
     final challenge = jsonDecode(challengeResp.body) as Map<String, dynamic>;
     final nonce = challenge['nonce'] as String;
-    final signature = await signBytes(keys, utf8.encode(nonce));
+    // Prefixed, so a login signature can never be mistaken for a prekey
+    // signature: both are a signature by this key over 32 bytes, and without a
+    // domain prefix a captured login could be replayed as somebody's prekey.
+    final signature = await signBytes(keys, utf8.encode('$loginSigningPrefix\n$nonce'));
     final sessionResp = await _http
         .post(
           _uri('/v1/auth/session'),
@@ -418,8 +425,13 @@ class RelayClient {
   Stream<RelayWake> wakeStream() {
     final trimmed = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
     final wsBase = trimmed.replaceFirst('http', 'ws');
-    final uri = Uri.parse('$wsBase/v1/ws').replace(queryParameters: <String, String>{'token': _token ?? ''});
-    final channel = WebSocketChannel.connect(uri);
+    // The token travels in a header, not in the query string, because query
+    // strings end up in logs and in every proxy in between.
+    final uri = Uri.parse('$wsBase/v1/ws');
+    final channel = IOWebSocketChannel.connect(
+      uri,
+      headers: <String, String>{'authorization': 'Bearer ${_token ?? ''}'},
+    );
     return channel.stream.map((event) {
       if (event is String) {
         try {
