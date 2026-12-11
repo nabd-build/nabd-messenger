@@ -248,3 +248,14 @@ Every choice made without asking the user, and why. Newest last.
     parked rows live in the encrypted database with their reason, and Settings
     shows how many there are with one button to file them again. The schema
     moves to 3 for the two tables, with a migration, not a wipe.
+52. **A payload cannot choose a conversation it does not belong to.** The chat
+    id travels inside the sealed payload, which is right, because the relay must
+    not see it; but nothing checked that the sender had any business in that
+    chat, so a payload could file a message into somebody else's conversation
+    and an edit, a delete, a reaction or a receipt could reach a message its
+    sender never wrote. Now the chat has to be the sender's own direct chat, or
+    a group they are a member of; an edit or a delete only lands on their own
+    message in that chat, a reaction only on a message in that chat, and a
+    receipt only on a message of ours. A chat id nobody has seen yet is still
+    accepted, because the sender is the one who named it and it is created for
+    that sender alone.

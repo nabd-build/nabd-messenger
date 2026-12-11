@@ -63,6 +63,16 @@ class MessengerError extends MessengerEvent {
   final bool retryable;
 }
 
+/// Raised when a decrypted payload tries to reach a chat, or a message, its
+/// sender has no business touching. Permanent: retrying the same bytes cannot
+/// help, so the message is parked with this reason.
+class IncomingRefused implements Exception {
+  const IncomingRefused(this.reason);
+  final String reason;
+  @override
+  String toString() => 'refused: $reason';
+}
+
 /// How many polls a message may fail before it is parked instead of retried.
 const int envelopeAttemptsBeforeParking = 3;
 
@@ -825,7 +835,11 @@ class MessengerService {
     final payload = opened.payload;
     final kind = payload['k'] as String? ?? '';
     final peer = opened.peerIdentity;
-    final chatId = (payload['c'] as String?)?.isNotEmpty == true ? payload['c'] as String : opened.chatId;
+    // The chat id inside the payload decides where the message lands, so it has
+    // to be a chat this sender belongs to. Otherwise anybody could write into
+    // a conversation they are not part of.
+    final requested = (payload['c'] as String?)?.isNotEmpty == true ? payload['c'] as String : opened.chatId;
+    final chatId = await _chatTheSenderMayUse(requested, peer);
 
     switch (kind) {
       case PayloadKind.typing:
@@ -833,7 +847,7 @@ class MessengerService {
         return;
       case PayloadKind.receipt:
         final target = payload['i'] as String?;
-        if (target != null) {
+        if (target != null && await _ownMessage(target, chatId)) {
           await db.updateMessage(target, <String, Object?>{'status': payload['s'] as String? ?? 'delivered'});
           final updated = await db.message(target);
           if (updated != null) _events.add(MessageEvent(updated.chatId, updated));
@@ -844,7 +858,8 @@ class MessengerService {
         final emoji = payload['e'] as String?;
         if (target != null && emoji != null) {
           final message = await db.message(target);
-          if (message != null) {
+          // A reaction reaches a message in this chat and nowhere else.
+          if (message != null && message.chatId == chatId) {
             final reactions = Map<String, List<String>>.from(message.reactions);
             final list = List<String>.from(reactions[emoji] ?? const <String>[]);
             if (!list.contains(peer)) list.add(peer);
@@ -857,7 +872,7 @@ class MessengerService {
         return;
       case PayloadKind.edit:
         final target = payload['i'] as String?;
-        if (target != null) {
+        if (target != null && await _theirMessage(target, chatId, peer)) {
           await db.updateMessage(target, <String, Object?>{
             'body': payload['b'] as String? ?? '',
             'edited_at': DateTime.now().millisecondsSinceEpoch,
@@ -868,7 +883,7 @@ class MessengerService {
         return;
       case PayloadKind.delete:
         final target = payload['i'] as String?;
-        if (target != null) {
+        if (target != null && await _theirMessage(target, chatId, peer)) {
           await db.updateMessage(target, <String, Object?>{'deleted': 1, 'body': ''});
           final updated = await db.message(target);
           if (updated != null) _events.add(MessageEvent(updated.chatId, updated));
@@ -919,6 +934,44 @@ class MessengerService {
       default:
         return;
     }
+  }
+
+  /// Returns the chat id a payload may be filed under, or refuses it. A chat
+  /// this device already knows has to belong to the sender: a direct chat whose
+  /// peer is the sender, or a group the sender is a member of. A chat id nobody
+  /// has seen yet is accepted, because the sender is the one who named it, and
+  /// it is created for that sender and nobody else.
+  Future<String> _chatTheSenderMayUse(String requested, String peer) async {
+    final chat = await db.chat(requested);
+    if (chat == null) return requested;
+    if (chat.isGroup) {
+      final groupId = chat.groupId;
+      final rows = await db.groups(personaIndex);
+      final group = rows.where((r) => r['id'] == groupId).toList();
+      final members = group.isEmpty
+          ? const <String>[]
+          : (jsonDecode(group.first['members'] as String? ?? '[]') as List<dynamic>).map((m) => '$m').toList();
+      if (!members.contains(peer)) {
+        throw IncomingRefused('a group message from somebody outside $requested');
+      }
+      return requested;
+    }
+    if (chat.peerIdentity != peer) {
+      throw IncomingRefused('a message for a chat with somebody else ($requested)');
+    }
+    return requested;
+  }
+
+  /// A message of ours in this chat, for a receipt.
+  Future<bool> _ownMessage(String id, String chatId) async {
+    final message = await db.message(id);
+    return message != null && message.chatId == chatId && message.outgoing;
+  }
+
+  /// A message of theirs in this chat, for an edit or a delete.
+  Future<bool> _theirMessage(String id, String chatId, String peer) async {
+    final message = await db.message(id);
+    return message != null && message.chatId == chatId && !message.outgoing && message.senderIdentity == peer;
   }
 
   Future<void> _routeGroup(String chatId, String peer, Map<String, dynamic> payload) async {
