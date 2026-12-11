@@ -432,7 +432,10 @@ class AppController extends Notifier<AppState> {
     final services = state.services;
     if (services == null) return;
     final personaIndex = services.persona.index;
-    final chats = await services.db.chats(personaIndex: personaIndex);
+    final previews = await services.db.chatPreviews(personaIndex: personaIndex);
+    final chats = (await services.db.chats(personaIndex: personaIndex))
+        .map((chat) => previews[chat.id] == null ? chat : chat.copyWith(preview: previews[chat.id]))
+        .toList(growable: false);
     final contacts = await services.db.contacts(personaIndex: personaIndex);
     final requests = await services.db.contacts(personaIndex: personaIndex, includeRequests: true)
       ..removeWhere((c) => !c.requestPending);

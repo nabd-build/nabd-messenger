@@ -201,6 +201,32 @@ class Contact {
       );
 }
 
+/// The last thing that happened in a chat, for the conversation list. Built
+/// from the newest message plus its capsule row, if it has one.
+class ChatPreview {
+  const ChatPreview({
+    required this.chatId,
+    required this.kind,
+    this.body = '',
+    this.outgoing = false,
+    this.deleted = false,
+    this.capsuleMode,
+    this.capsuleUnlockAt,
+  });
+
+  final String chatId;
+  final String kind;
+  final String body;
+  final bool outgoing;
+  final bool deleted;
+  final String? capsuleMode;
+  final DateTime? capsuleUnlockAt;
+
+  /// True when the newest message is a capsule that has not opened yet.
+  bool get locked =>
+      capsuleMode != null && (capsuleUnlockAt == null || capsuleUnlockAt!.isAfter(DateTime.now()));
+}
+
 /// A conversation: one-to-one or group.
 class Chat {
   const Chat({
@@ -217,6 +243,7 @@ class Chat {
     this.disappearingSeconds = 0,
     this.unread = 0,
     this.lastMessageAt,
+    this.preview,
     required this.createdAt,
   });
 
@@ -235,6 +262,9 @@ class Chat {
   final int disappearingSeconds;
   final int unread;
   final DateTime? lastMessageAt;
+
+  /// The newest message, for the conversation list. Null until it is loaded.
+  final ChatPreview? preview;
   final DateTime createdAt;
 
   bool get isGroup => kind == 'group';
@@ -248,6 +278,7 @@ class Chat {
     int? disappearingSeconds,
     int? unread,
     DateTime? lastMessageAt,
+    ChatPreview? preview,
   }) =>
       Chat(
         id: id,
@@ -262,6 +293,7 @@ class Chat {
         archived: archived ?? this.archived,
         disappearingSeconds: disappearingSeconds ?? this.disappearingSeconds,
         unread: unread ?? this.unread,
+        preview: preview ?? this.preview,
         lastMessageAt: lastMessageAt ?? this.lastMessageAt,
         createdAt: createdAt,
       );
@@ -324,7 +356,7 @@ class Message {
     this.outgoing = true,
     this.starred = false,
     this.transcript,
-  });
+    });
 
   final String id;
   final String chatId;

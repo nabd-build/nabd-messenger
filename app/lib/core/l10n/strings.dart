@@ -39,6 +39,12 @@ class L10n {
       'noChats': 'No conversations yet',
       'noChatsBody': 'Add someone by their Nabd code or invite link to start talking.',
       'addContact': 'Add contact',
+      'addContactHint': 'By code or invite link',
+      'addContactOrMore': 'Or a group, your status, a check-in',
+      'capsuleOpensIn': 'Capsule, opens in {when}',
+      'unitMinutes': 'min',
+      'unitHours': 'h',
+      'unitDays': 'd',
       'settings': 'Settings',
       'messageHint': 'Message',
       'send': 'Send',
@@ -224,6 +230,12 @@ class L10n {
       'noChats': 'مازال ما كاين حتى محادثة',
       'noChatsBody': 'زيد شي واحد بكود نبض ديالو ولا بلينك دعوة باش تبداو تهضرو.',
       'addContact': 'زيد واحد',
+      'addContactHint': 'بالكود ولا بالرابط',
+      'addContactOrMore': 'ولا مجموعة، الحالة، الطمأنينة',
+      'capsuleOpensIn': 'كبسولة، كتحل من بعد {when}',
+      'unitMinutes': 'د',
+      'unitHours': 'س',
+      'unitDays': 'ي',
       'settings': 'الإعدادات',
       'messageHint': 'رسالة',
       'send': 'صيفط',
@@ -409,6 +421,12 @@ class L10n {
       'noChats': 'Aucune conversation',
       'noChatsBody': "Ajoutez quelqu'un avec son code Nabd ou un lien d'invitation.",
       'addContact': 'Ajouter un contact',
+      'addContactHint': 'Par code ou lien d invitation',
+      'addContactOrMore': 'Ou un groupe, votre statut, un check-in',
+      'capsuleOpensIn': 'Capsule, ouvre dans {when}',
+      'unitMinutes': 'min',
+      'unitHours': 'h',
+      'unitDays': 'j',
       'settings': 'Reglages',
       'messageHint': 'Message',
       'send': 'Envoyer',
@@ -608,6 +626,13 @@ class L10n {
   String get relayBody => t('relayBody');
   String get relayUrl => t('relayUrl');
   String get relaySave => t('relaySave');
+  String get addContactHint => t('addContactHint');
+  String get addContactOrMore => t('addContactOrMore');
+  String capsuleOpensIn(String when) => t('capsuleOpensIn').replaceAll('{when}', when);
+  String get unitMinutes => t('unitMinutes');
+  String get unitHours => t('unitHours');
+  String get unitDays => t('unitDays');
+
   String get relayOk => t('relayOk');
   String get relayFail => t('relayFail');
 

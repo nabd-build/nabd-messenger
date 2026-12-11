@@ -388,6 +388,41 @@ CREATE TABLE mesh_bundles (
     return rows.map(Chat.fromMap).toList();
   }
 
+  /// The newest message of every chat, so the conversation list can show what
+  /// was said last instead of a raw identity code.
+  Future<Map<String, ChatPreview>> chatPreviews({required int personaIndex}) async {
+    final rows = await db.rawQuery(
+      '''
+SELECT m.chat_id, m.kind, m.body, m.outgoing, m.deleted,
+       c.mode AS capsule_mode, c.unlock_at AS capsule_unlock_at
+FROM messages m
+JOIN chats ch ON ch.id = m.chat_id
+LEFT JOIN capsules c ON c.message_id = m.id
+WHERE ch.persona_index = ?
+  AND m.id = (
+    SELECT m2.id FROM messages m2 WHERE m2.chat_id = m.chat_id
+    ORDER BY COALESCE(m2.sent_at, 0) DESC, COALESCE(m2.received_at, 0) DESC LIMIT 1
+  )
+''',
+      <Object?>[personaIndex],
+    );
+    final out = <String, ChatPreview>{};
+    for (final row in rows) {
+      final chatId = row['chat_id'] as String;
+      final unlock = (row['capsule_unlock_at'] as num?)?.toInt();
+      out[chatId] = ChatPreview(
+        chatId: chatId,
+        kind: row['kind'] as String? ?? 'text',
+        body: row['body'] as String? ?? '',
+        outgoing: (row['outgoing'] as num?)?.toInt() == 1,
+        deleted: (row['deleted'] as num?)?.toInt() == 1,
+        capsuleMode: row['capsule_mode'] as String?,
+        capsuleUnlockAt: unlock == null ? null : DateTime.fromMillisecondsSinceEpoch(unlock),
+      );
+    }
+    return out;
+  }
+
   Future<Chat?> chat(String id) async {
     final rows = await db.query('chats', where: 'id = ?', whereArgs: <Object?>[id], limit: 1);
     if (rows.isEmpty) return null;
