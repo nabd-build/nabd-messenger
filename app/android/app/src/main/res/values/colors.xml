@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The app's seed colour, used as the adaptive launcher icon background. -->
+    <color name="ic_launcher_background">#0E7C6B</color>
+</resources>

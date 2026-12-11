@@ -95,3 +95,29 @@ It never sees plaintext, contacts, message history, or anything about the device
 Levels: the bundle job is L2 once it has run green in Actions (it proves the
 artifact is buildable, signed and complete, not that Play accepts it). Nothing in
 this document is L3 until the app is installed from Play on a real phone.
+
+## Store graphics, and where the privacy page lives
+
+Every image is drawn from one geometry by `store/make_assets.py`, so the
+launcher icon, the store icon and the feature graphics cannot drift apart. The
+mark is a heartbeat line of seven points; nothing is traced, borrowed or
+downloaded.
+
+| File | What Play asks for | What is here |
+| --- | --- | --- |
+| `store/icon-512.png` | app icon, 512x512, 32-bit PNG | 512x512 RGBA, full-bleed teal, mark inside the safe area |
+| `store/feature-1024x500-ar.png` | feature graphic, Arabic listing | 1024x500, no transparency |
+| `store/feature-1024x500-en.png` | feature graphic, English listing | 1024x500, no transparency |
+| `store/screenshots/` | at least 2 phone screenshots | empty: needs the app running somewhere |
+
+The same script writes the launcher icon into the Android resources: the five
+legacy PNGs, plus an adaptive icon for Android 8 and later (a VectorDrawable of
+the same pulse over the app's seed colour, `#0E7C6B`).
+
+The privacy policy is served from this repository by GitHub Pages, from
+`docs/PRIVACY.md`:
+<https://nabd-build.github.io/nabd-messenger/PRIVACY.html>.
+
+Screenshots are the one piece of store material still missing. They need the app
+on a screen, and the emulator job in CI fails before its first test (the note
+under "Not proven" in STATUS.md), so nothing has produced a screenshot yet.
