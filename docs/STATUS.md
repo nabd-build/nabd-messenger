@@ -46,6 +46,33 @@ Everything else is L1 or below. No emulator run has ever handed back a screen
 | The relay check says what happened | L1 | `test/net/relay_probe_test.dart`: healthy, wrong protocol, HTTP 503, unhealthy relay, a name that does not resolve, and an address with no server in it, each with its own answer. The screen shows that answer instead of "could not reach that relay". |
 | A duplicate envelope is dropped, not reported | L1 | `pollOnce` hashes the sealed bytes and acks a repeat before decryption. Proven in a harness with the app's own crypto: the second copy raises `SecretBoxAuthenticationError`, which the app turned into a visible "could not read a message" error. Two byte-identical envelopes reached the relay under different ids on 11 December; the cause of the double post is not settled. |
 
+## The look he chose
+
+On 11 December he sent a reference screen and asked for the chats list in that
+language. It is built (L1: rendered from the real widgets in a golden capture,
+never yet run on a phone) and nothing in it pretends.
+
+- Warm cream ground (`#F6F3EC`), the app's teal seed, and the Arabic face the
+  app now bundles (Noto Kufi Arabic, SIL OFL 1.1, attribution in
+  `THIRD_PARTY_LICENSES.md`), so the screen looks the same on every phone.
+- Header: the نبض wordmark with a drawn heartbeat, then search and one overflow
+  menu. Chips: personas, because the app really has several identities and no
+  chat folders. Pill: the relay's real state, and nothing else.
+- Rows: tinted round avatar, name, the newest message, and on the other side the
+  day or time with a filled count when unread. A locked capsule reads as a
+  capsule with its opening time, a voice note as a voice note with its length,
+  your own last message carries one tick or two.
+- Bottom bar: chats, status, settings.
+
+Left out on purpose, because drawing them would be a lie:
+
+| In the reference | Why it is not here |
+| --- | --- |
+| Calls tab | Calls are L0. No WebRTC, no signalling UI, nothing behind the tab. |
+| Mesh message row ("mesh via the road, two hops") | Mesh is a store-and-forward queue with no radio. No phone can hand a bundle to another phone yet, so a row claiming it crossed by mesh would be fiction. |
+| "3 devices nearby" in the connection pill | The app knows whether the relay answers. It does not know how many of your devices are online. |
+| Contact-group chips (family, work, friends) | The app has no chat folders. The chips are personas, which it does have. |
+
 ## Self test (one phone, nobody else)
 
 Settings > Self test runs one message through this phone: two identities derived

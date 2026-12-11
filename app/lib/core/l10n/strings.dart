@@ -39,6 +39,19 @@ class L10n {
       'noChats': 'No conversations yet',
       'noChatsBody': 'Add someone by their Nabd code or invite link to start talking.',
       'addContact': 'Add contact',
+      'connectedViaRelay': 'Connected through the relay',
+      'notConnected': 'Not connected, tap to retry',
+      'newChat': 'New chat',
+      'yesterday': 'Yesterday',
+      'capsuleLockedUntil': 'Capsule locked, opens {when}',
+      'tomorrowAt': 'Tomorrow at {time}',
+      'weekdaySun': 'Sunday',
+      'weekdayMon': 'Monday',
+      'weekdayTue': 'Tuesday',
+      'weekdayWed': 'Wednesday',
+      'weekdayThu': 'Thursday',
+      'weekdayFri': 'Friday',
+      'weekdaySat': 'Saturday',
       'addContactHint': 'By code or invite link',
       'addContactOrMore': 'Or a group, your status, a check-in',
       'capsuleOpensIn': 'Capsule, opens in {when}',
@@ -230,6 +243,19 @@ class L10n {
       'noChats': 'مازال ما كاين حتى محادثة',
       'noChatsBody': 'زيد شي واحد بكود نبض ديالو ولا بلينك دعوة باش تبداو تهضرو.',
       'addContact': 'زيد واحد',
+      'connectedViaRelay': 'متصل عبر السيرفر',
+      'notConnected': 'غير متصل، عاود',
+      'newChat': 'محادثة جديدة',
+      'yesterday': 'أمس',
+      'capsuleLockedUntil': 'كبسولة مقفلة، تُفتح {when}',
+      'tomorrowAt': 'غداً {time}',
+      'weekdaySun': 'الأحد',
+      'weekdayMon': 'الاثنين',
+      'weekdayTue': 'الثلاثاء',
+      'weekdayWed': 'الأربعاء',
+      'weekdayThu': 'الخميس',
+      'weekdayFri': 'الجمعة',
+      'weekdaySat': 'السبت',
       'addContactHint': 'بالكود ولا بالرابط',
       'addContactOrMore': 'ولا مجموعة، الحالة، الطمأنينة',
       'capsuleOpensIn': 'كبسولة، كتحل من بعد {when}',
@@ -421,6 +447,19 @@ class L10n {
       'noChats': 'Aucune conversation',
       'noChatsBody': "Ajoutez quelqu'un avec son code Nabd ou un lien d'invitation.",
       'addContact': 'Ajouter un contact',
+      'connectedViaRelay': 'Connecté via le relais',
+      'notConnected': 'Non connecté, touchez pour réessayer',
+      'newChat': 'Nouvelle conversation',
+      'yesterday': 'Hier',
+      'capsuleLockedUntil': 'Capsule verrouillée, ouvre {when}',
+      'tomorrowAt': 'Demain à {time}',
+      'weekdaySun': 'dimanche',
+      'weekdayMon': 'lundi',
+      'weekdayTue': 'mardi',
+      'weekdayWed': 'mercredi',
+      'weekdayThu': 'jeudi',
+      'weekdayFri': 'vendredi',
+      'weekdaySat': 'samedi',
       'addContactHint': 'Par code ou lien d invitation',
       'addContactOrMore': 'Ou un groupe, votre statut, un check-in',
       'capsuleOpensIn': 'Capsule, ouvre dans {when}',
@@ -626,6 +665,22 @@ class L10n {
   String get relayBody => t('relayBody');
   String get relayUrl => t('relayUrl');
   String get relaySave => t('relaySave');
+  String get connectedViaRelay => t('connectedViaRelay');
+  String get notConnected => t('notConnected');
+  String get newChat => t('newChat');
+  String get yesterday => t('yesterday');
+  String capsuleLockedUntil(String when) => t('capsuleLockedUntil').replaceAll('{when}', when);
+  String tomorrowAt(String time) => t('tomorrowAt').replaceAll('{time}', time);
+  String weekdayName(int weekday) => t(switch (weekday) {
+        DateTime.sunday => 'weekdaySun',
+        DateTime.monday => 'weekdayMon',
+        DateTime.tuesday => 'weekdayTue',
+        DateTime.wednesday => 'weekdayWed',
+        DateTime.thursday => 'weekdayThu',
+        DateTime.friday => 'weekdayFri',
+        _ => 'weekdaySat',
+      });
+
   String get addContactHint => t('addContactHint');
   String get addContactOrMore => t('addContactOrMore');
   String capsuleOpensIn(String when) => t('capsuleOpensIn').replaceAll('{when}', when);

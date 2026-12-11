@@ -5,14 +5,40 @@ import 'package:material_ui/material_ui.dart';
 /// Deep teal reads calm and distinct from the mainstream messengers.
 const Color nabdSeed = Color(0xFF0E7C6B);
 
+/// The warm cream ground of the design he chose, with a mint that carries the
+/// quiet states (the connection pill, a locked capsule).
+const Color nabdCream = Color(0xFFF6F3EC);
+const Color nabdMint = Color(0xFFD9EFE9);
+const Color nabdMintInk = Color(0xFF0B5A52);
+const Color nabdClay = Color(0xFFB8432F);
+
+/// The Arabic face the app ships, so the screen looks the same on every phone.
+const String nabdFontFamily = 'NabdArabic';
+
 ThemeData nabdTheme(Brightness brightness) {
-  final scheme = ColorScheme.fromSeed(
+  final seeded = ColorScheme.fromSeed(
     seedColor: nabdSeed,
     brightness: brightness,
   );
+  final scheme = brightness == Brightness.light
+      ? seeded.copyWith(
+          surface: nabdCream,
+          surfaceContainerLowest: const Color(0xFFFFFFFF),
+          surfaceContainerLow: const Color(0xFFFBF8F1),
+          surfaceContainer: const Color(0xFFF1EDE2),
+          surfaceContainerHigh: const Color(0xFFEBE6D8),
+          surfaceContainerHighest: const Color(0xFFE5DFCF),
+          secondaryContainer: nabdMint,
+          onSecondaryContainer: nabdMintInk,
+        )
+      : seeded;
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
+    fontFamily: nabdFontFamily,
+    // Digits, colons and the middot come from the system face: the Arabic
+    // face carries the letters, not every punctuation mark.
+    fontFamilyFallback: const <String>['Roboto'],
     scaffoldBackgroundColor: scheme.surface,
     appBarTheme: AppBarTheme(
       backgroundColor: scheme.surface,

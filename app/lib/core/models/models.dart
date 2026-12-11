@@ -212,6 +212,8 @@ class ChatPreview {
     this.deleted = false,
     this.capsuleMode,
     this.capsuleUnlockAt,
+    this.status = MessageStatus.sent,
+    this.durationMs,
   });
 
   final String chatId;
@@ -221,6 +223,12 @@ class ChatPreview {
   final bool deleted;
   final String? capsuleMode;
   final DateTime? capsuleUnlockAt;
+
+  /// Delivery state of your own newest message, for the tick marks.
+  final MessageStatus status;
+
+  /// Length of a voice note, when the newest message is one.
+  final int? durationMs;
 
   /// True when the newest message is a capsule that has not opened yet.
   bool get locked =>

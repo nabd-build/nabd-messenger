@@ -393,7 +393,7 @@ CREATE TABLE mesh_bundles (
   Future<Map<String, ChatPreview>> chatPreviews({required int personaIndex}) async {
     final rows = await db.rawQuery(
       '''
-SELECT m.chat_id, m.kind, m.body, m.outgoing, m.deleted,
+SELECT m.chat_id, m.kind, m.body, m.outgoing, m.deleted, m.status, m.media,
        c.mode AS capsule_mode, c.unlock_at AS capsule_unlock_at
 FROM messages m
 JOIN chats ch ON ch.id = m.chat_id
@@ -418,9 +418,25 @@ WHERE ch.persona_index = ?
         deleted: (row['deleted'] as num?)?.toInt() == 1,
         capsuleMode: row['capsule_mode'] as String?,
         capsuleUnlockAt: unlock == null ? null : DateTime.fromMillisecondsSinceEpoch(unlock),
+        status: messageStatusFromString(row['status'] as String?),
+        durationMs: _durationFromMedia(row['media'] as String?),
       );
     }
     return out;
+  }
+
+  int? _durationFromMedia(String? media) {
+    if (media == null || media.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(media);
+      if (decoded is Map<String, dynamic>) {
+        final value = decoded['duration_ms'];
+        if (value is num) return value.toInt();
+      }
+    } on FormatException {
+      return null;
+    }
+    return null;
   }
 
   Future<Chat?> chat(String id) async {
