@@ -72,6 +72,15 @@ class IncomingRefused implements Exception {
   String toString() => 'refused: $reason';
 }
 
+/// How often the published prekey bundle is refreshed while the app polls.
+///
+/// The relay hands each one-time prekey to one fetcher and then forgets it, so
+/// the published set drains as people start conversations. Republishing puts
+/// the unused ones back. A prekey the relay dropped without anybody using it
+/// can be offered again; one that was used is marked used on this device and
+/// never goes back out.
+const Duration bundleRefreshInterval = Duration(minutes: 30);
+
 /// How many polls a message may fail before it is parked instead of retried.
 const int envelopeAttemptsBeforeParking = 3;
 
@@ -90,6 +99,10 @@ class MessengerService {
   final SessionManager sessions;
   final int personaIndex;
   final String selfIdentity;
+
+  /// When the bundle was last published successfully, so a busy poll loop does
+  /// not re-publish on every pass.
+  DateTime? _lastBundlePublish;
 
   final StreamController<MessengerEvent> _events = StreamController<MessengerEvent>.broadcast();
 
@@ -379,13 +392,21 @@ class MessengerService {
     final peer = chat.peerIdentity;
     await db.markChatRead(chat.id);
     if (peer == null) return;
-    final recent = await db.messages(chat.id, limit: 1);
-    if (recent.isEmpty) return;
+    // A read receipt is about what the other side sent, so it names the newest
+    // message of theirs. Naming our own newest message told them nothing and,
+    // worse, asked them to mark a message of theirs read on our word.
+    final incoming = (await db.messages(chat.id)).where((m) => !m.outgoing).toList();
+    if (incoming.isEmpty) return;
+    incoming.sort((a, b) {
+      final at = a.sentAt ?? a.receivedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final bt = b.sentAt ?? b.receivedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      return bt.compareTo(at);
+    });
     await _queue(
       chat: chat,
       peer: peer,
       messageId: newNabdId(),
-      payload: receiptPayload(chatId: chat.id, messageId: recent.first.id, status: 'read'),
+      payload: receiptPayload(chatId: chat.id, messageId: incoming.first.id, status: 'read'),
       retry: false,
     );
   }
@@ -715,6 +736,7 @@ class MessengerService {
     if (_polling) return 0;
     _polling = true;
     var handled = 0;
+    await _refreshBundleIfStale();
     try {
       final envelopes = await relay.fetchEnvelopes(limit: limit);
       final acked = <String>[];
@@ -797,6 +819,19 @@ class MessengerService {
       _polling = false;
     }
     return handled;
+  }
+
+  /// Tops up the published bundle now and then, so the relay has one-time
+  /// prekeys to hand out.
+  Future<void> _refreshBundleIfStale() async {
+    final last = _lastBundlePublish;
+    if (last != null && DateTime.now().difference(last) < bundleRefreshInterval) return;
+    try {
+      await sessions.publishBundle(relay);
+      _lastBundlePublish = DateTime.now();
+    } on Object {
+      // No relay, no keys to publish. The next poll tries again.
+    }
   }
 
   Future<void> _park(

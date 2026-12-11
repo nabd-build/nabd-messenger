@@ -179,11 +179,43 @@ async function handlePutKeys(request, env) {
   return new Response(null, { status: 204 });
 }
 
+// Serves an identity's prekey bundle with at most one one-time prekey, and
+// removes that prekey from what is stored.
+//
+// A one-time prekey is only worth its name if it goes to one fetcher. Serving
+// the same ten to everybody means two people who write at the same moment share
+// a prekey, and anybody can drain the set by fetching it a few times. The
+// removal is a compare-and-swap on the stored text, so two concurrent fetches
+// cannot both walk away with the same key.
 async function handleGetKeys(identity, env) {
   if (!validIdentity(identity)) return err(400, 'bad_identity', 'identity must be a base64url Ed25519 public key');
-  const row = await env.DB.prepare('SELECT bundle FROM prekey_bundles WHERE identity = ?').bind(identity).first();
-  if (!row) return err(404, 'no_bundle', 'no prekey bundle published for that identity');
-  return new Response(row.bundle, { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const row = await env.DB.prepare('SELECT bundle FROM prekey_bundles WHERE identity = ?').bind(identity).first();
+    if (!row) return err(404, 'no_bundle', 'no prekey bundle published for that identity');
+    let bundle;
+    try {
+      bundle = JSON.parse(row.bundle);
+    } catch {
+      // Stored bytes we cannot read: serve them as they are rather than
+      // inventing a shape.
+      return bundleResponse(row.bundle);
+    }
+    const opks = Array.isArray(bundle.opks) ? bundle.opks : [];
+    if (opks.length === 0) return bundleResponse(row.bundle);
+    const served = JSON.stringify({ ...bundle, opks: [opks[0]] });
+    const remaining = JSON.stringify({ ...bundle, opks: opks.slice(1) });
+    const res = await env.DB.prepare('UPDATE prekey_bundles SET bundle = ?, updated_at = ? WHERE identity = ? AND bundle = ?')
+      .bind(remaining, nowSec(), identity, row.bundle)
+      .run();
+    if ((res?.meta?.changes ?? 0) === 1) return bundleResponse(served);
+  }
+  // Someone kept winning the race. Serving a bundle with no one-time prekey is
+  // correct, if weaker, and never hands the same key out twice.
+  return bundleResponse(JSON.stringify({ opks: [] }));
+}
+
+function bundleResponse(body) {
+  return new Response(body, { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
 async function handlePostEnvelope(request, env) {

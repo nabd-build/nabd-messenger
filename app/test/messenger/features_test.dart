@@ -93,7 +93,9 @@ void main() {
     await bob.messenger.markRead(bobChat);
     expect(await alice.messenger.pollOnce(), 1);
     await _settle();
-    final read = await alice.db.message(reply.id);
+    // The receipt is about the message Alice sent, which is the only kind of
+    // message a receipt can be about.
+    final read = await alice.db.message(sent.id);
     expect(read!.status, MessageStatus.read);
 
     // --- edit

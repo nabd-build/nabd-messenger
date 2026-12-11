@@ -46,6 +46,15 @@ class _FakeRelay extends RelayClient {
     acked.addAll(ids);
     waiting.removeWhere((e) => ids.contains(e.id));
   }
+
+  int published = 0;
+  Map<String, dynamic>? lastBundle;
+
+  @override
+  Future<void> publishBundle(Map<String, dynamic> bundle) async {
+    published++;
+    lastBundle = bundle;
+  }
 }
 
 Future<PreKeyBundle> _bundleFor(PersonaKeys keys, {required DhKeyPair spk, DhKeyPair? opk}) async => PreKeyBundle(
@@ -311,5 +320,17 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(events.whereType<MessengerError>(), isEmpty);
     expect((await db.message('m-dup'))?.body, 'once');
+  });
+
+  test('the published bundle is topped up, but not on every poll', () async {
+    // The relay hands out one one-time prekey per fetch and forgets it, so a
+    // client that published once would run out. It refreshes now and then, not
+    // on every poll.
+    await messenger.pollOnce();
+    await messenger.pollOnce();
+    await messenger.pollOnce();
+    expect(relay.published, 1, reason: 'one publish covers the whole interval');
+    final opks = relay.lastBundle?['opks'] as List<dynamic>?;
+    expect(opks, isNotEmpty, reason: 'a fresh bundle carries one-time prekeys to hand out');
   });
 }

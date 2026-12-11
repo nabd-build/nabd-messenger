@@ -267,3 +267,18 @@ Every choice made without asking the user, and why. Newest last.
     built from the fields that identify the message: sender, ratchet key,
     counter and nonce, and for an init the sender's DH and ephemeral keys. One
     name, used by polling and by the session layer.
+54. **One one-time prekey, one fetcher.** Both relays served a bundle whole to
+    everyone, so the ten one-time prekeys in it were shared by everybody who
+    fetched it: two people starting a conversation at the same moment used the
+    same one, and a single client could drain the set by asking ten times. The
+    fetch now takes one prekey and removes it, as a compare-and-swap on the
+    stored bundle so two concurrent fetches cannot both take it, and a drained
+    bundle is still served, because a session can start without a one-time
+    prekey. The cost is that the relay must be asked again for more, so the
+    client republishes every thirty minutes while it polls; a prekey the relay
+    dropped without anybody using it can come back in that republish, which is
+    the price of not tracking who was given what.
+55. **A receipt is about the other side's message.** `markRead` queued a
+    receipt naming the newest message in the chat, which is often our own, so a
+    peer was told to mark a message of theirs read on our word. It names the
+    newest message from the peer, and sends nothing when there is none.

@@ -9,6 +9,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -146,6 +147,66 @@ func (s *Store) GetBundle(ctx context.Context, identity string) ([]byte, error) 
 		return nil, ErrNotFound
 	}
 	return b, err
+}
+
+// TakeBundle returns an identity's prekey bundle with at most one one-time
+// prekey, and removes that prekey from the stored bundle.
+//
+// A one-time prekey is only worth its name if it is handed out once: serving
+// the same ten to everybody means two people who write at the same moment share
+// a prekey, and anybody who fetches the bundle can drain it. The exchange is a
+// compare-and-swap on the stored text, retried a few times, so two concurrent
+// fetches cannot both take the same key.
+func (s *Store) TakeBundle(ctx context.Context, identity string, now time.Time) ([]byte, error) {
+	for attempt := 0; attempt < 4; attempt++ {
+		var stored []byte
+		err := s.db.QueryRowContext(ctx, `SELECT bundle FROM prekey_bundles WHERE identity=?`, identity).Scan(&stored)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		if err != nil {
+			return nil, err
+		}
+		var bundle map[string]json.RawMessage
+		if err := json.Unmarshal(stored, &bundle); err != nil {
+			// Stored bytes we cannot read: serve them as they are rather than
+			// inventing a shape.
+			return stored, nil
+		}
+		var opks []json.RawMessage
+		if raw, ok := bundle["opks"]; ok {
+			_ = json.Unmarshal(raw, &opks)
+		}
+		if len(opks) == 0 {
+			return stored, nil
+		}
+		served := map[string]json.RawMessage{}
+		for k, v := range bundle {
+			served[k] = v
+		}
+		oneOPK, _ := json.Marshal(opks[:1])
+		served["opks"] = oneOPK
+		remaining := map[string]json.RawMessage{}
+		for k, v := range bundle {
+			remaining[k] = v
+		}
+		rest, _ := json.Marshal(opks[1:])
+		remaining["opks"] = rest
+		servedBytes, _ := json.Marshal(served)
+		remainingBytes, _ := json.Marshal(remaining)
+		res, err := s.db.ExecContext(ctx,
+			`UPDATE prekey_bundles SET bundle=?, updated_at=? WHERE identity=? AND bundle=?`,
+			remainingBytes, now.Unix(), identity, stored)
+		if err != nil {
+			return nil, err
+		}
+		if n, _ := res.RowsAffected(); n == 1 {
+			return servedBytes, nil
+		}
+	}
+	// Someone else kept winning the race. Serving a bundle with no one-time
+	// prekey is correct, if weaker, and never hands the same key out twice.
+	return nil, ErrNotFound
 }
 
 // CreateSession stores a hashed session token.

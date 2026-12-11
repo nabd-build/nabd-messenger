@@ -332,6 +332,55 @@ func TestPrekeyBundleRoundTrip(t *testing.T) {
 	}
 }
 
+func TestOneTimePreKeyIsHandedOutOnce(t *testing.T) {
+	e := newTestEnv(t, nil)
+	_, alicePriv, alice := newIdentity()
+	aliceTok := e.login(nil, alicePriv, alice)
+
+	bundle := []byte(`{"identity":"abc","opks":[{"id":1,"pub":"a"},{"id":2,"pub":"b"},{"id":3,"pub":"c"}]}`)
+	if code, body := e.do(http.MethodPut, "/v1/keys", bundle, aliceTok); code != http.StatusNoContent {
+		t.Fatalf("put keys: status %d body %s", code, body)
+	}
+	seen := map[string]bool{}
+	for i := 0; i < 3; i++ {
+		code, body := e.do(http.MethodGet, "/v1/keys/"+alice, nil, "")
+		if code != http.StatusOK {
+			t.Fatalf("get keys: status %d", code)
+		}
+		var got struct {
+			OPKs []struct {
+				ID  int    `json:"id"`
+				Pub string `json:"pub"`
+			} `json:"opks"`
+		}
+		if err := json.Unmarshal(body, &got); err != nil {
+			t.Fatalf("bundle is not JSON: %s", body)
+		}
+		if len(got.OPKs) != 1 {
+			t.Fatalf("fetch %d served %d one-time prekeys, want exactly 1: %s", i, len(got.OPKs), body)
+		}
+		if seen[got.OPKs[0].Pub] {
+			t.Fatalf("one-time prekey %q was served twice", got.OPKs[0].Pub)
+		}
+		seen[got.OPKs[0].Pub] = true
+	}
+	// Nothing left: the bundle is still served, with no one-time prekey, because
+	// a session can start without one.
+	code, body := e.do(http.MethodGet, "/v1/keys/"+alice, nil, "")
+	if code != http.StatusOK {
+		t.Fatalf("get keys after drain: status %d", code)
+	}
+	var empty struct {
+		OPKs []any `json:"opks"`
+	}
+	if err := json.Unmarshal(body, &empty); err != nil {
+		t.Fatalf("drained bundle is not JSON: %s", body)
+	}
+	if len(empty.OPKs) != 0 {
+		t.Fatalf("drained bundle still offers %d prekeys: %s", len(empty.OPKs), body)
+	}
+}
+
 func TestBlobLifecycle(t *testing.T) {
 	e := newTestEnv(t, nil)
 	_, alicePriv, alice := newIdentity()

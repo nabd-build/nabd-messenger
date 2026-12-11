@@ -134,8 +134,14 @@ class _MemorySession {
       signedPreKey: b64uDecode(bundleJson['spk'] as String),
       signedPreKeySignature: b64uDecode(bundleJson['spk_sig'] as String),
       dhIdentitySignature: b64uDecode(bundleJson['dhi_sig'] as String),
-      oneTimePreKeyId: ((bundleJson['opks'] as List).first as Map)['id'] as int,
-      oneTimePreKey: b64uDecode(((bundleJson['opks'] as List).first as Map)['pub'] as String),
+      // The relay hands out one one-time prekey per fetch and may have none
+      // left, which is fine: a session can start without one.
+      oneTimePreKeyId: (bundleJson['opks'] as List).isEmpty
+          ? null
+          : ((bundleJson['opks'] as List).first as Map)['id'] as int,
+      oneTimePreKey: (bundleJson['opks'] as List).isEmpty
+          ? null
+          : b64uDecode(((bundleJson['opks'] as List).first as Map)['pub'] as String),
     );
     final init = await x3dhInitiate(
       me: keys,

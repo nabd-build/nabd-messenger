@@ -311,7 +311,7 @@ func (s *Server) handleGetKeys(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_identity", "identity must be a base64url Ed25519 public key")
 		return
 	}
-	bundle, err := s.store.GetBundle(r.Context(), identity)
+	bundle, err := s.store.TakeBundle(r.Context(), identity, s.now())
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "no_bundle", "no prekey bundle published for that identity")
 		return
