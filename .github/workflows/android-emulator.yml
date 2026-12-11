@@ -8,6 +8,11 @@ name: Android emulator
 # request.
 
 on:
+  # TEMPORARY: push trigger so the run can start without a token.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-emulator.yml'
   workflow_dispatch:
 
 permissions:
@@ -86,21 +91,20 @@ jobs:
             cd app && adb install -r build/app/outputs/flutter-apk/app-debug.apk;
             unzip -l build/app/outputs/flutter-apk/app-debug.apk | grep -oE "lib/[a-z0-9_-]+/" | sort -u > "$RUNNER_TEMP/abis.txt";
             adb logcat -c;
-            adb shell am start -n app.nabd.messenger/.MainActivity;
-            sleep 12;
+            adb shell am start -n app.nabd.messenger/app.nabd.nabd.MainActivity > "$RUNNER_TEMP/amstart.txt" 2>&1;
+            sleep 25;
             adb exec-out screencap -p > "$RUNNER_TEMP/nabd-1.png";
             adb shell pidof app.nabd.messenger > "$RUNNER_TEMP/pid.txt";
             adb shell dumpsys activity activities > "$RUNNER_TEMP/dumpsys.txt";
-            adb shell dumpsys exit-info app.nabd.messenger > "$RUNNER_TEMP/exitinfo.txt";
-            adb logcat -d > "$RUNNER_TEMP/logcat.txt";
-            flutter test integration_test/ui_flow_test.dart
-            -d emulator-5554
-            --dart-define=NABD_RELAY_URL=http://10.0.2.2:8080
-            > "$RUNNER_TEMP/ui-flow.log" 2>&1;
-            RC=$?;
-            cat "$RUNNER_TEMP/ui-flow.log";
-            sleep 3;
+            adb logcat -d > "$RUNNER_TEMP/logcat-launch.txt";
+            ( flutter test integration_test/ui_flow_test.dart -d emulator-5554 --dart-define=NABD_RELAY_URL=http://10.0.2.2:8080 > "$RUNNER_TEMP/ui-flow.log" 2>&1; echo $? > "$RUNNER_TEMP/rc.txt" ) &
+            sleep 75;
             adb exec-out screencap -p > "$RUNNER_TEMP/nabd-2.png";
+            adb logcat -d > "$RUNNER_TEMP/logcat-test.txt";
+            wait;
+            RC=$(cat "$RUNNER_TEMP/rc.txt");
+            cat "$RUNNER_TEMP/ui-flow.log";
+            adb exec-out screencap -p > "$RUNNER_TEMP/nabd-3.png";
             exit $RC
 
       - name: Publish the screenshots and the test output to a branch
@@ -109,9 +113,7 @@ jobs:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p "$RUNNER_TEMP/pub" && cd "$RUNNER_TEMP/pub"
-          cp "$RUNNER_TEMP"/nabd-*.png . 2>/dev/null || true
-          cp "$RUNNER_TEMP"/ui-flow.log . 2>/dev/null || true
-          cp "$RUNNER_TEMP"/dumpsys.txt "$RUNNER_TEMP"/logcat.txt "$RUNNER_TEMP"/pid.txt "$RUNNER_TEMP"/exitinfo.txt "$RUNNER_TEMP"/abis.txt . 2>/dev/null || true
+          cp "$RUNNER_TEMP"/*.png "$RUNNER_TEMP"/*.txt "$RUNNER_TEMP"/*.log . 2>/dev/null || true
           ls -l
           git init -q
           git config user.name "nabd-build"
