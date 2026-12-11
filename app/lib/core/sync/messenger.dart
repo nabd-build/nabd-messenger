@@ -419,14 +419,14 @@ class MessengerService {
     final memberRows = await db.groups(personaIndex);
     final group = memberRows.firstWhere((g) => g['id'] == groupId);
     final members = (jsonDecode(group['members'] as String) as List<dynamic>).cast<String>();
-    final senderKeyJson = await db.senderKey(groupId, selfIdentity);
+    final senderKeyJson = await db.senderKey(personaIndex, groupId, selfIdentity);
     final state = senderKeyJson == null
         ? SenderKeyState.fresh(groupId: groupId, senderIdentity: selfIdentity)
         : SenderKeyState.fromJson(jsonDecode(senderKeyJson) as Map<String, dynamic>);
     final id = newNabdId();
     final inner = textPayload(chatId: chat.id, messageId: id, body: body);
     final sealed = await senderKeyEncrypt(state: state, plaintext: utf8Bytes(jsonEncode(inner)));
-    await db.saveSenderKey(groupId: groupId, senderIdentity: selfIdentity, state: jsonEncode(state.toJson()));
+    await db.saveSenderKey(personaIndex: personaIndex, groupId: groupId, senderIdentity: selfIdentity, state: jsonEncode(state.toJson()));
 
     final message = Message(
       id: id,
@@ -463,7 +463,7 @@ class MessengerService {
     final groupId = chat.groupId;
     if (groupId == null) return;
     final state = SenderKeyState.fresh(groupId: groupId, senderIdentity: selfIdentity);
-    await db.saveSenderKey(groupId: groupId, senderIdentity: selfIdentity, state: jsonEncode(state.toJson()));
+    await db.saveSenderKey(personaIndex: personaIndex, groupId: groupId, senderIdentity: selfIdentity, state: jsonEncode(state.toJson()));
     for (final member in members) {
       if (member == selfIdentity) continue;
       await _queue(
@@ -891,8 +891,17 @@ class MessengerService {
     // The chat id inside the payload decides where the message lands, so it has
     // to be a chat this sender belongs to. Otherwise anybody could write into
     // a conversation they are not part of.
+    // The session decides the conversation. A payload may name the group its
+    // own group message belongs to and nothing else: naming another chat would
+    // let a peer file a message into a conversation the session did not open.
     final requested = (payload['c'] as String?)?.isNotEmpty == true ? payload['c'] as String : opened.chatId;
-    final chatId = await _chatTheSenderMayUse(requested, peer);
+    final chatId = await _chatTheSenderMayUse(
+      requested,
+      peer,
+      openedChatId: opened.chatId,
+      kind: kind,
+      groupId: payload['g'] as String? ?? '',
+    );
 
     switch (kind) {
       case PayloadKind.typing:
@@ -948,14 +957,14 @@ class MessengerService {
         return;
       case PayloadKind.senderKey:
         final groupId = payload['g'] as String?;
-        if (groupId != null) {
-          final state = SenderKeyState(
+        final chainKey = payload['ck'] as String?;
+        if (groupId != null && chainKey != null) {
+          await _acceptSenderKey(
             groupId: groupId,
-            senderIdentity: peer,
-            chainKey: b64uDecode(payload['ck'] as String),
+            peer: peer,
+            chainKey: chainKey,
             iteration: (payload['it'] as num?)?.toInt() ?? 0,
           );
-          await db.saveSenderKey(groupId: groupId, senderIdentity: peer, state: jsonEncode(state.toJson()));
         }
         return;
       case PayloadKind.group:
@@ -989,21 +998,54 @@ class MessengerService {
     }
   }
 
-  /// Returns the chat id a payload may be filed under, or refuses it. A chat
-  /// this device already knows has to belong to the sender: a direct chat whose
-  /// peer is the sender, or a group the sender is a member of. A chat id nobody
-  /// has seen yet is accepted, because the sender is the one who named it, and
-  /// it is created for that sender and nobody else.
-  Future<String> _chatTheSenderMayUse(String requested, String peer) async {
+  /// Returns the chat id a payload may be filed under, or refuses it.
+  ///
+  /// The chat the session opened is the one the message belongs to. A payload
+  /// may name a different chat only to name the group its own group message
+  /// belongs to, and then only a group this device has and the sender is in.
+  /// A chat id nobody has seen yet is accepted for a direct message, because
+  /// the sender is the one who named it and it is created for that sender and
+  /// nobody else.
+  Future<String> _chatTheSenderMayUse(
+    String requested,
+    String peer, {
+    required String openedChatId,
+    required String kind,
+    required String groupId,
+  }) async {
+    if (requested != openedChatId) {
+      // Only a group message and a sender key distribution name another chat,
+      // and both name the group chat they belong to.
+      final namesGroupChat = kind == PayloadKind.group || kind == PayloadKind.senderKey;
+      if (!namesGroupChat || groupId.isEmpty) {
+        throw IncomingRefused('a message named a chat the session did not open ($requested)');
+      }
+      final row = await _groupRow(groupId);
+      if (row == null) {
+        if (kind != PayloadKind.senderKey) {
+          throw IncomingRefused('a group message for a group nobody here joined ($groupId)');
+        }
+        // A group this device has not got yet: the distribution is how it
+        // arrives, and taking it is decided in _acceptSenderKey.
+        if (await db.chat(requested) != null) {
+          throw IncomingRefused('a sender key named a chat of another conversation ($requested)');
+        }
+        return requested;
+      }
+      final members = _membersOf(row);
+      if (!members.contains(peer) || !members.contains(selfIdentity)) {
+        throw IncomingRefused('a group message from somebody outside $groupId');
+      }
+      final chat = await db.chat(requested);
+      if (chat != null && (!chat.isGroup || chat.groupId != groupId)) {
+        throw IncomingRefused('a group message named a chat of another conversation ($requested)');
+      }
+      return requested;
+    }
     final chat = await db.chat(requested);
     if (chat == null) return requested;
     if (chat.isGroup) {
-      final groupId = chat.groupId;
-      final rows = await db.groups(personaIndex);
-      final group = rows.where((r) => r['id'] == groupId).toList();
-      final members = group.isEmpty
-          ? const <String>[]
-          : (jsonDecode(group.first['members'] as String? ?? '[]') as List<dynamic>).map((m) => '$m').toList();
+      final members = await _groupMembers(chat.groupId ?? '');
       if (!members.contains(peer)) {
         throw IncomingRefused('a group message from somebody outside $requested');
       }
@@ -1013,6 +1055,73 @@ class MessengerService {
       throw IncomingRefused('a message for a chat with somebody else ($requested)');
     }
     return requested;
+  }
+
+  /// The stored group row for [groupId], or null when this device has none.
+  Future<Map<String, Object?>?> _groupRow(String groupId) async {
+    final rows = await db.groups(personaIndex);
+    for (final row in rows) {
+      if (row['id'] == groupId) return row;
+    }
+    return null;
+  }
+
+  List<String> _membersOf(Map<String, Object?> group) =>
+      (jsonDecode(group['members'] as String? ?? '[]') as List<dynamic>).map((m) => '$m').toList();
+
+  Future<List<String>> _groupMembers(String groupId) async {
+    final row = await _groupRow(groupId);
+    return row == null ? const <String>[] : _membersOf(row);
+  }
+
+  /// Takes a peer's sender key for a group.
+  ///
+  /// A group is created here only when the peer is already a contact, because
+  /// the distribution is the only way a member learns a group exists. A
+  /// distribution for a group this device has is accepted only from a member.
+  /// One that carries the chain key already stored, at or behind the iteration
+  /// already reached, is a replay and is dropped: storing it would throw away
+  /// every message read since.
+  Future<void> _acceptSenderKey({
+    required String groupId,
+    required String peer,
+    required String chainKey,
+    required int iteration,
+  }) async {
+    final members = await _groupMembers(groupId);
+    if (members.isEmpty) {
+      final contact = await db.contact(peer, personaIndex);
+      if (contact == null || contact.requestPending) {
+        throw IncomingRefused('a sender key for a group from somebody unknown');
+      }
+      await db.upsertGroup(<String, Object?>{
+        'id': groupId,
+        'persona_index': personaIndex,
+        'title': '',
+        'members': jsonEncode(<String>[peer, selfIdentity]),
+        'admins': jsonEncode(<String>[peer]),
+        'created_at': DateTime.now().millisecondsSinceEpoch,
+      });
+    } else if (!members.contains(peer) || !members.contains(selfIdentity)) {
+      throw IncomingRefused('a sender key from somebody outside $groupId');
+    }
+    final existing = await db.senderKey(personaIndex, groupId, peer);
+    if (existing != null) {
+      final old = SenderKeyState.fromJson(jsonDecode(existing) as Map<String, dynamic>);
+      if (b64u(old.chainKey) == chainKey && iteration <= old.iteration) return;
+    }
+    final state = SenderKeyState(
+      groupId: groupId,
+      senderIdentity: peer,
+      chainKey: b64uDecode(chainKey),
+      iteration: iteration,
+    );
+    await db.saveSenderKey(
+      personaIndex: personaIndex,
+      groupId: groupId,
+      senderIdentity: peer,
+      state: jsonEncode(state.toJson()),
+    );
   }
 
   /// A message of ours in this chat, for a receipt.
@@ -1030,7 +1139,7 @@ class MessengerService {
   Future<void> _routeGroup(String chatId, String peer, Map<String, dynamic> payload) async {
     final groupId = payload['g'] as String?;
     if (groupId == null) return;
-    final stored = await db.senderKey(groupId, peer);
+    final stored = await db.senderKey(personaIndex, groupId, peer);
     if (stored == null) {
       _events.add(MessengerError('a group message arrived before its key'));
       return;
@@ -1044,7 +1153,7 @@ class MessengerService {
       ciphertext: b64uDecode(payload['ct'] as String),
     );
     final clear = await senderKeyDecrypt(state: state, message: message);
-    await db.saveSenderKey(groupId: groupId, senderIdentity: peer, state: jsonEncode(state.toJson()));
+    await db.saveSenderKey(personaIndex: personaIndex, groupId: groupId, senderIdentity: peer, state: jsonEncode(state.toJson()));
     final inner = jsonDecode(utf8.decode(clear)) as Map<String, dynamic>;
     await _storeIncoming(chatId, peer, inner, groupId: groupId, groupTitle: payload['t'] as String? ?? '');
   }
@@ -1057,31 +1166,32 @@ class MessengerService {
     String groupTitle = '',
   }) async {
     var chat = await db.chat(chatId);
-    if (chat == null && groupId != null) {
-      // A group message from a group this device has never seen: keep the chat
-      // a group chat, or the member would see the group's messages in a 1:1
-      // chat with whoever happened to write first.
-      final known = await db.groups(personaIndex);
-      if (!known.any((g) => g['id'] == groupId)) {
-        await db.upsertGroup(<String, Object?>{
-          'id': groupId,
-          'persona_index': personaIndex,
-          'title': groupTitle,
-          'members': '["$peer","$selfIdentity"]',
-          'admins': '[]',
-          'created_at': DateTime.now().millisecondsSinceEpoch,
-        });
+    if (groupId != null) {
+      // A group this device has, and a sender inside it. Nothing is invented
+      // here: a group nobody joined is not created by whoever writes into it,
+      // or a stranger could put a group in the chat list by naming one.
+      final group = await _groupRow(groupId);
+      if (group == null) {
+        throw IncomingRefused('a group message for a group nobody here joined ($groupId)');
       }
-      chat = Chat(
-        id: chatId,
-        personaIndex: personaIndex,
-        kind: 'group',
-        groupId: groupId,
-        title: groupTitle,
-        createdAt: DateTime.now(),
-      );
-      await db.upsertChat(chat);
-      _events.add(ChatEvent(chat.id));
+      final members = _membersOf(group);
+      if (!members.contains(peer) || !members.contains(selfIdentity)) {
+        throw IncomingRefused('a group message from somebody outside $groupId');
+      }
+      if (chat == null) {
+        chat = Chat(
+          id: chatId,
+          personaIndex: personaIndex,
+          kind: 'group',
+          groupId: groupId,
+          title: groupTitle.isNotEmpty ? groupTitle : (group['title'] as String? ?? ''),
+          createdAt: DateTime.now(),
+        );
+        await db.upsertChat(chat);
+        _events.add(ChatEvent(chat.id));
+      } else if (!chat.isGroup || chat.groupId != groupId) {
+        throw IncomingRefused('a group message named a chat of another conversation ($chatId)');
+      }
     }
     if (chat == null) {
       var contact = await db.contact(peer, personaIndex);

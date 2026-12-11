@@ -317,3 +317,17 @@ Every choice made without asking the user, and why. Newest last.
     read the real one's group chains and check-ins. Schema 4 puts the persona in
     both tables, existing rows going to persona 0, the persona in use when they
     were written.
+61. **The session decides which chat a message belongs to.** The chat id inside
+    a payload used to override the one the session opened, so a peer could file a
+    message into a different conversation they were part of. A payload may name
+    another chat only to name the group its own group message or sender key
+    belongs to, and then only a group this device has and the sender is in.
+62. **A group is not created by whoever writes into it, and a sender key comes
+    only from a member.** A distribution for a group this device already has is
+    taken only from a member; one for a group it has not got is the way a member
+    is told the group exists, so it is taken only from somebody already in the
+    contacts list and never from a pending request. A distribution that carries
+    the chain key already stored, at or behind the iteration already reached, is
+    a replay and is dropped, because storing it would throw away every message
+    read since. A distribution with a different chain key is a new chain and
+    replaces the old one: two chains cannot be ordered against each other.
