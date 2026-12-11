@@ -68,13 +68,26 @@ jobs:
           test -f "$aab"
           echo "size: $(stat -c%s "$aab") bytes"
           sha256sum "$aab"
-          # A bundle is a jar: this checks the signature is present and valid and
-          # prints the certificate it was signed with.
-          jarsigner -verify -strict -verbose -certs "$aab" > /tmp/jarsigner.txt 2>&1 || {
+          # A bundle is a jar: this checks the signature is present and valid.
+          # Not -strict: a bundle carries APK Signature Scheme v2 entries that
+          # jarsigner reports as "signed in JarFile but is not signed in
+          # JarInputStream", which -strict turns into a failure even though the
+          # signature is sound. Exit status from -verify is the check.
+          jarsigner -verify -verbose -certs "$aab" > /tmp/jarsigner.txt 2>&1 || {
             cat /tmp/jarsigner.txt
             exit 1
           }
-          grep -E 'jar verified|CN=' /tmp/jarsigner.txt | head -5
+          grep -E 'jar verified' /tmp/jarsigner.txt || echo "(jarsigner exited 0)"
+          grep -E 'CN=' /tmp/jarsigner.txt | head -2
+          # The upload key is bound to the app forever at the first upload, so
+          # prove this is that key and not the debug fallback in build.gradle.kts.
+          fp=$(keytool -printcert -jarfile "$aab" | awk '/SHA256:/{print $2; exit}')
+          echo "certificate SHA-256: $fp"
+          expected="91:CA:59:33:F9:1A:1B:0E:C6:84:F6:74:D9:06:E8:7D:E5:E2:73:1A:AF:5C:B2:7B:91:1D:C2:12:CB:AA:25:B3"
+          if [ "$fp" != "$expected" ]; then
+            echo "::error::not signed with the Nabd upload key: $fp"
+            exit 1
+          fi
           # Every ABI the app supports has to be inside, with its native code.
           unzip -l "$aab" | awk '/lib\// {print $4}' | sort
           for abi in arm64-v8a armeabi-v7a; do
