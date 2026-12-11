@@ -712,7 +712,7 @@ class MessengerService {
         }
         try {
           final wire = WireEnvelope.decode(envelope.ciphertext);
-          final opened = await sessions.open(wire);
+          final opened = await sessions.open(wire, relaySender: envelope.from);
           await _route(opened);
           await db.markEnvelopeSeen(envelope.id);
           await db.markEnvelopeSeen(fingerprint);

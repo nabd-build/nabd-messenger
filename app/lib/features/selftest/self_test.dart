@@ -105,6 +105,10 @@ class SelfTestRunner {
         signedPreKeyId: 1,
         signedPreKey: peerSignedPreKey.publicKey,
         signedPreKeySignature: signature,
+        dhIdentitySignature: await signBytes(
+          peer.signing,
+          dhIdentitySigningBytes(dhIdentity: peer.dh.publicKey, signedPreKey: peerSignedPreKey.publicKey),
+        ),
         oneTimePreKeyId: 1,
         oneTimePreKey: peerOneTime.publicKey,
       );
@@ -164,6 +168,10 @@ class SelfTestRunner {
         'spk_id': 1,
         'spk': b64u(peerSignedPreKey.publicKey),
         'spk_sig': b64u(peerSigned),
+        'dhi_sig': b64u(await signBytes(
+          peer.signing,
+          dhIdentitySigningBytes(dhIdentity: peer.dh.publicKey, signedPreKey: peerSignedPreKey.publicKey),
+        )),
         'opks': <Map<String, dynamic>>[
           <String, dynamic>{'id': 1, 'pub': b64u((await generateDhKeyPair()).publicKey)},
         ],
@@ -187,6 +195,19 @@ class SelfTestRunner {
         ephemeral: b64u(handshake.ephemeral.publicKey),
         signedPreKeyId: 1,
         oneTimePreKeyId: handshake.usedOneTimePreKeyId,
+        signature: b64u(await signBytes(
+          me.signing,
+          initSigningBytes(
+            from: me.identity,
+            to: peer.identity,
+            chatId: 'self-test',
+            associatedData: Uint8List.fromList(handshake.associatedData),
+            dhIdentity: b64u(me.dh.publicKey),
+            ephemeral: b64u(handshake.ephemeral.publicKey),
+            signedPreKeyId: 1,
+            oneTimePreKeyId: handshake.usedOneTimePreKeyId,
+          ),
+        )),
       );
       await relay.sendEnvelope(to: peer.identity, id: 'self-test-1', ciphertext: envelope.encode());
       stages.add(const SelfTestStage(

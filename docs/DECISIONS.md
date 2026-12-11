@@ -219,3 +219,20 @@ Every choice made without asking the user, and why. Newest last.
     needs a plugin, a TURN fallback and a device to hear anything through. It
     stays Not done, with the requirement written down, rather than a screen that
     opens a call that cannot connect.
+49. **The first message is signed by the identity it names.** The initial
+    message of a session was authenticated only by the ratchet that followed it,
+    which left the routing fields (`from`, `chat`, `ad`) as an unsigned claim
+    that the relay could rewrite. Now every `t: "i"` envelope carries an Ed25519
+    signature over `nabd-init-v1`, the routing fields and the key material, and
+    a receiver refuses an init whose signature, associated data, relay-stamped
+    sender or `(from, dhi, ek)` history does not check out. A captured init
+    cannot be replayed to reset a live session, because the fingerprint is kept
+    in the encrypted database.
+50. **A prekey bundle is bound to the identity it names.** `identity_key` was
+    the name of the key, not the key: the X25519 identity inside the bundle had
+    no signature, so a relay could pair a real name with its own DH key and read
+    what it delivered. The bundle now carries `dhi_sig` over `dh_identity ||
+    spk`, and `x3dhInitiate` takes the identity it means to reach and rejects
+    any bundle that names another one. Both are covered by
+    `app/test/crypto/init_auth_test.dart` (11 cases: a real init opens, and ten
+    ways of faking one do not).

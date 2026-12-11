@@ -99,6 +99,19 @@ Future<void> main(List<String> args) async {
         ephemeral: b64u(handshake.ephemeral.publicKey),
         signedPreKeyId: bundle.signedPreKeyId,
         oneTimePreKeyId: handshake.usedOneTimePreKeyId,
+        signature: b64u(await signBytes(
+          me.signing,
+          initSigningBytes(
+            from: me.identity,
+            to: to,
+            chatId: chatId,
+            associatedData: Uint8List.fromList(handshake.associatedData),
+            dhIdentity: b64u(me.dh.publicKey),
+            ephemeral: b64u(handshake.ephemeral.publicKey),
+            signedPreKeyId: bundle.signedPreKeyId,
+            oneTimePreKeyId: handshake.usedOneTimePreKeyId,
+          ),
+        )),
       );
       await relay.sendEnvelope(
         to: to,
@@ -252,6 +265,10 @@ Future<void> _publishKeys(
     'spk_id': 1,
     'spk': b64u(spk.publicKey),
     'spk_sig': b64u(spkSig),
+    'dhi_sig': b64u(await signBytes(
+      me.signing,
+      dhIdentitySigningBytes(dhIdentity: me.dh.publicKey, signedPreKey: spk.publicKey),
+    )),
     'opks': <Map<String, dynamic>>[
       <String, dynamic>{'id': 1, 'pub': b64u(opk.publicKey)},
     ],

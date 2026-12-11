@@ -33,11 +33,17 @@ Bundle shape (the relay does not interpret it):
   "spk_id": 1,
   "spk": "<b64url X25519>",
   "spk_sig": "<b64url Ed25519 signature over spk>",
+  "dhi_sig": "<b64url Ed25519 signature over dh_identity || spk>",
   "opks": [{"id": 1, "pub": "<b64url X25519>"}],
   "persona": 0,
   "updated_at": 1765368000
 }
 ```
+
+A client must refuse a bundle whose `identity_key` is not the identity it asked
+for, and whose `spk_sig` or `dhi_sig` does not verify. Without `dhi_sig` the
+X25519 identity in a bundle is an unsigned claim, and a relay could hand out a
+bundle that pairs somebody's name with its own DH key.
 
 ## Envelopes (offline delivery)
 
@@ -77,13 +83,31 @@ The envelope ciphertext is a JSON object sealed by the Double Ratchet:
   "v": 1, "t": "i", "from": "...", "to": "...", "chat": "...",
   "ad": "<b64url associated data>",
   "r": {"header": {"dh": "...", "pn": 0, "n": 0}, "nonce": "...", "ct": "..."},
-  "dhi": "<init only>", "ek": "<init only>", "spk": 1, "opk": 7
+  "dhi": "<init only>", "ek": "<init only>", "spk": 1, "opk": 7,
+  "sig": "<init only: b64url Ed25519 signature>"
 }
 ```
 
 `t` is `i` for an X3DH initial message and `m` for a ratcheted message. The
 associated data is `x3dhAssociatedData(identityA, identityB)`: both Ed25519
 identity keys in lexicographic order, concatenated.
+
+An initial message (`t: "i"`) must carry `sig`: the sender's Ed25519 signature,
+made with the key named in `from`, over these bytes:
+
+```
+nabd-init-v1 \n from \n to \n chat \n b64url(ad) \n dhi \n ek \n spk \n opk
+```
+
+with `opk` empty when there is none. Every field is base64url or an integer, so
+no field can contain a newline and the join is unambiguous. The receiver must
+verify the signature before any key agreement, must recompute
+`x3dhAssociatedData(from, own identity key)` and reject a mismatch, must compare
+`from` with the sender identity the relay stamped on the delivery, and must
+refuse an init whose `(from, dhi, ek)` triple it has already accepted, so a
+captured first message cannot be replayed to reset a live session. A first
+message that fails any of these is dropped, and the relay envelope is acked so
+it is not delivered forever.
 
 Plaintext payloads are JSON with `k` (kind): `text`, `media`, `reaction`, `edit`,
 `delete`, `receipt`, `typing`, `ske` (sender key), `group`, `call`, `capsule`,

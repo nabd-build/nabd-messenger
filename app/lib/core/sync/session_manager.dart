@@ -6,6 +6,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as c;
+
 import '../crypto/bytes.dart';
 import '../crypto/double_ratchet.dart';
 import '../crypto/keys.dart';
@@ -91,12 +93,19 @@ class SessionManager {
     }
     final spkPub = b64uDecode(spk['pub'] as String);
     final signature = await signBytes(keys.signing, spkPub);
+    // The X25519 identity is signed together with the signed prekey, so nobody
+    // can publish a bundle that claims this identity with a DH key of their own.
+    final dhSignature = await signBytes(
+      keys.signing,
+      dhIdentitySigningBytes(dhIdentity: keys.dh.publicKey, signedPreKey: spkPub),
+    );
     final bundle = <String, dynamic>{
       'identity_key': b64u(keys.signing.publicKey),
       'dh_identity': b64u(keys.dh.publicKey),
       'spk_id': (spk['key_id'] as num).toInt(),
       'spk': b64u(spkPub),
       'spk_sig': b64u(signature),
+      'dhi_sig': b64u(dhSignature),
       'opks': opks
           .take(oneTimePreKeysPerBundle)
           .map((row) => <String, dynamic>{
@@ -144,6 +153,7 @@ class SessionManager {
     final bundle = PreKeyBundle.fromJson(<String, dynamic>{
       'identity_key': bundleJson['identity_key'],
       'dh_identity': bundleJson['dh_identity'],
+      'dhi_sig': bundleJson['dhi_sig'],
       'spk_id': bundleJson['spk_id'],
       'spk': bundleJson['spk'],
       'spk_sig': bundleJson['spk_sig'],
@@ -152,7 +162,13 @@ class SessionManager {
         'opk': ((bundleJson['opks'] as List).first as Map)['pub'],
       },
     });
-    final init = await x3dhInitiate(me: keys, bundle: bundle);
+    // The bundle must belong to the identity we asked about, or the whole
+    // handshake would be with somebody the relay chose.
+    final init = await x3dhInitiate(
+      me: keys,
+      bundle: bundle,
+      expectedIdentityKey: b64uDecode(peerIdentity),
+    );
     final state = await ratchetInitSender(
       sharedSecret: init.sharedSecret,
       remoteRatchetKey: bundle.signedPreKey,
@@ -163,6 +179,21 @@ class SessionManager {
       associatedData: init.associatedData,
     );
     await _saveState(peerIdentity, state, init.associatedData);
+    final dhIdentity = b64u(keys.dh.publicKey);
+    final ephemeral = b64u(init.ephemeral.publicKey);
+    final signature = await signBytes(
+      keys.signing,
+      initSigningBytes(
+        from: identity,
+        to: peerIdentity,
+        chatId: chatId,
+        associatedData: init.associatedData,
+        dhIdentity: dhIdentity,
+        ephemeral: ephemeral,
+        signedPreKeyId: bundle.signedPreKeyId,
+        oneTimePreKeyId: init.usedOneTimePreKeyId,
+      ),
+    );
     return WireEnvelope(
       type: WireType.init,
       from: identity,
@@ -170,18 +201,26 @@ class SessionManager {
       chatId: chatId,
       ratchet: message,
       associatedData: init.associatedData,
-      dhIdentity: b64u(keys.dh.publicKey),
-      ephemeral: b64u(init.ephemeral.publicKey),
+      dhIdentity: dhIdentity,
+      ephemeral: ephemeral,
       signedPreKeyId: bundle.signedPreKeyId,
       oneTimePreKeyId: init.usedOneTimePreKeyId,
+      signature: b64u(signature),
     ).encode();
   }
 
   /// Decrypts an envelope from [envelope.from].
-  Future<OpenedEnvelope> open(WireEnvelope envelope) async {
+  ///
+  /// [relaySender] is the identity the relay stamped on the envelope, which is
+  /// the only part of a delivery the sender cannot choose. When it is given and
+  /// disagrees with the envelope's own claim, the envelope is refused.
+  Future<OpenedEnvelope> open(WireEnvelope envelope, {String? relaySender}) async {
     final peer = envelope.from;
     if (envelope.to != identity) {
       throw StateError('envelope is addressed to another identity');
+    }
+    if (relaySender != null && relaySender != peer) {
+      throw const FormatException('the relay says this envelope came from another identity');
     }
     final row = await db.sessionRow(peer, personaIndex);
 
@@ -193,6 +232,36 @@ class SessionManager {
       final ephemeral = envelope.ephemeral;
       if (spkId == null || dhIdentity == null || ephemeral == null) {
         throw const FormatException('init envelope is missing X3DH material');
+      }
+      // Everything below is only safe if the init was signed by the identity it
+      // claims, so that comes first, before any key agreement.
+      final signature = envelope.signature;
+      if (signature == null || signature.isEmpty) {
+        throw const FormatException('init envelope is not signed');
+      }
+      final signedBytes = initSigningBytes(
+        from: envelope.from,
+        to: envelope.to,
+        chatId: envelope.chatId,
+        associatedData: envelope.associatedData,
+        dhIdentity: dhIdentity,
+        ephemeral: ephemeral,
+        signedPreKeyId: spkId,
+        oneTimePreKeyId: envelope.oneTimePreKeyId,
+      );
+      if (!await verifyBytes(b64uDecode(peer), signedBytes, b64uDecode(signature))) {
+        throw const FormatException('init envelope signature does not verify');
+      }
+      // The associated data has to be the two identity keys and nothing else.
+      // If it is not, the ratchet would be bound to a different pair.
+      final expectedAd = x3dhAssociatedData(b64uDecode(peer), keys.signing.publicKey);
+      if (b64u(expectedAd) != b64u(envelope.associatedData)) {
+        throw const FormatException('init envelope carries the wrong identity keys');
+      }
+      // A captured init replayed later would otherwise reset a live session.
+      final initFingerprint = 'init:${b64u(c.sha256.convert(utf8Bytes('$peer\n$dhIdentity\n$ephemeral')).bytes)}';
+      if (await db.hasSeenEnvelope(initFingerprint)) {
+        throw const FormatException('this init envelope has already been used');
       }
       final spkRows = await db.preKeys(personaIndex, 'spk');
       final spkRow = spkRows.firstWhere(
@@ -225,6 +294,7 @@ class SessionManager {
         associatedData: envelope.associatedData,
       );
       await _saveState(peer, state, envelope.associatedData);
+      await db.markEnvelopeSeen(initFingerprint);
       if (opkId != null) {
         await db.markPreKeyUsed(personaIndex, 'opk', opkId);
       }

@@ -31,6 +31,7 @@ class WireEnvelope {
     this.ephemeral,
     this.signedPreKeyId,
     this.oneTimePreKeyId,
+    this.signature,
   });
 
   final WireType type;
@@ -48,6 +49,12 @@ class WireEnvelope {
   final int? signedPreKeyId;
   final int? oneTimePreKeyId;
 
+  /// The sender's Ed25519 signature over [initSigningBytes], init only.
+  ///
+  /// Without this the `from` field would be a claim rather than a fact: anyone
+  /// could put somebody else's identity in it and reset that person's session.
+  final String? signature;
+
   Map<String, dynamic> toJson() => <String, dynamic>{
         'v': 1,
         't': type == WireType.init ? 'i' : 'm',
@@ -60,6 +67,7 @@ class WireEnvelope {
         if (ephemeral != null) 'ek': ephemeral,
         if (signedPreKeyId != null) 'spk': signedPreKeyId,
         if (oneTimePreKeyId != null) 'opk': oneTimePreKeyId,
+        if (signature != null) 'sig': signature,
       };
 
   Uint8List encode() => Uint8List.fromList(utf8.encode(jsonEncode(toJson())));
@@ -82,9 +90,39 @@ class WireEnvelope {
       ephemeral: json['ek'] as String?,
       signedPreKeyId: (json['spk'] as num?)?.toInt(),
       oneTimePreKeyId: (json['opk'] as num?)?.toInt(),
+      signature: json['sig'] as String?,
     );
   }
 }
+
+/// The exact bytes an init envelope's signature covers.
+///
+/// Every field is base64url or an integer, so a newline can never appear inside
+/// one, which makes joining them with newlines unambiguous. The version prefix
+/// keeps a signature made for one shape of envelope from being replayed against
+/// another, and the fields cover the routing (from, to, chat) as well as the
+/// handshake material, so a signed init cannot be re-addressed to someone else.
+Uint8List initSigningBytes({
+  required String from,
+  required String to,
+  required String chatId,
+  required Uint8List associatedData,
+  required String dhIdentity,
+  required String ephemeral,
+  required int signedPreKeyId,
+  required int? oneTimePreKeyId,
+}) =>
+    Uint8List.fromList(utf8.encode(<String>[
+      'nabd-init-v1',
+      from,
+      to,
+      chatId,
+      b64u(associatedData),
+      dhIdentity,
+      ephemeral,
+      '$signedPreKeyId',
+      oneTimePreKeyId == null ? '' : '$oneTimePreKeyId',
+    ].join('\n')));
 
 /// Content kinds carried inside the ratchet.
 abstract final class PayloadKind {

@@ -11,12 +11,17 @@ import 'package:nabd/core/crypto/x3dh.dart';
 /// Builds a published prekey bundle the way a real client would.
 Future<PreKeyBundle> _bundleFor(PersonaKeys keys, DhKeyPair spk, DhKeyPair opk, int spkId, int opkId) async {
   final sig = await signBytes(keys.signing, spk.publicKey);
+  final dhSig = await signBytes(
+    keys.signing,
+    dhIdentitySigningBytes(dhIdentity: keys.dh.publicKey, signedPreKey: spk.publicKey),
+  );
   return PreKeyBundle(
     identityKey: keys.signing.publicKey,
     dhIdentity: keys.dh.publicKey,
     signedPreKeyId: spkId,
     signedPreKey: spk.publicKey,
     signedPreKeySignature: sig,
+    dhIdentitySignature: dhSig,
     oneTimePreKeyId: opkId,
     oneTimePreKey: opk.publicKey,
   );
@@ -77,6 +82,10 @@ void main() {
         signedPreKeyId: 3,
         signedPreKey: spk.publicKey,
         signedPreKeySignature: sig,
+        dhIdentitySignature: await signBytes(
+          bob.signing,
+          dhIdentitySigningBytes(dhIdentity: bob.dh.publicKey, signedPreKey: spk.publicKey),
+        ),
       );
       final init = await x3dhInitiate(me: alice, bundle: bundle);
       final responder = await x3dhRespond(

@@ -89,6 +89,10 @@ class _MemorySession {
       'spk_id': 1,
       'spk': b64u(spk.publicKey),
       'spk_sig': b64u(signature),
+      'dhi_sig': b64u(await signBytes(
+        keys.signing,
+        dhIdentitySigningBytes(dhIdentity: keys.dh.publicKey, signedPreKey: spk.publicKey),
+      )),
       'opks': <Map<String, dynamic>>[
         <String, dynamic>{'id': 1, 'pub': b64u(opk.publicKey)},
       ],
@@ -129,10 +133,15 @@ class _MemorySession {
       signedPreKeyId: (bundleJson['spk_id'] as num).toInt(),
       signedPreKey: b64uDecode(bundleJson['spk'] as String),
       signedPreKeySignature: b64uDecode(bundleJson['spk_sig'] as String),
+      dhIdentitySignature: b64uDecode(bundleJson['dhi_sig'] as String),
       oneTimePreKeyId: ((bundleJson['opks'] as List).first as Map)['id'] as int,
       oneTimePreKey: b64uDecode(((bundleJson['opks'] as List).first as Map)['pub'] as String),
     );
-    final init = await x3dhInitiate(me: keys, bundle: bundle);
+    final init = await x3dhInitiate(
+      me: keys,
+      bundle: bundle,
+      expectedIdentityKey: b64uDecode(peer),
+    );
     final state = await ratchetInitSender(sharedSecret: init.sharedSecret, remoteRatchetKey: bundle.signedPreKey);
     final message = await ratchetEncrypt(
       state: state,

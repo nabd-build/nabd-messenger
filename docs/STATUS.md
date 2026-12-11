@@ -38,6 +38,13 @@ Everything else is L1 or below. No emulator run has ever handed back a screen
 | 14 | Real server (push, rate limits, math) | Partial | L1 | A Cloudflare Worker relay is live and every relay test runs against it: blobs, envelopes, auth. It is still polled by the app, not pushed over WebSocket; rate limits are per-identity token buckets in the Worker. `docs/WORKER.md` documents it. No load test yet. |
 | 15 | CI | Partial | L2 | Live on GitHub: https://github.com/nabd-build/nabd-messenger. First green run 48644928558 on commit 5d23117, all three jobs: Go relay (gofmt, vet, test -race), Flutter app (analyze --fatal-infos, test with coverage), and the client driven end to end against a relay built and started on the runner. The full-history secret scan is clean (gitleaks 8.28.0 over 58 commits, plus a check that the GitLab and Cloudflare tokens never appear in the history), so the blocker for going public is cleared. Not yet L3: the emulator job has not run, and the release job has not produced a signed artifact on a runner. |
 
+## Fixed after the first external review
+
+| # | Defect | Level | Evidence |
+| --- | --- | --- | --- |
+| C1 | An unsigned initial message could be replayed or re-addressed by the relay to reset a session or impersonate a sender. | L1 | The init is now Ed25519-signed over its routing fields and key material, and the receiver checks the signature, the associated data, the relay-stamped sender and a stored `(from, dhi, ek)` fingerprint. 7 attack cases in `app/test/crypto/init_auth_test.dart`. |
+| C2 | A prekey bundle was not bound to the identity it named. | L1 | `dhi_sig` covers `dh_identity \|\| spk`, and key agreement refuses a bundle for another identity. 4 cases in the same file. |
+
 ## Changed in 0.5.0
 
 | Change | Level | Evidence |

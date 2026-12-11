@@ -25,6 +25,7 @@ class PreKeyBundle {
     required this.signedPreKeyId,
     required this.signedPreKey,
     required this.signedPreKeySignature,
+    this.dhIdentitySignature = const <int>[],
     this.oneTimePreKeyId,
     this.oneTimePreKey,
   });
@@ -44,6 +45,11 @@ class PreKeyBundle {
   /// Ed25519 signature over [signedPreKey] by [identityKey].
   final Uint8List signedPreKeySignature;
 
+  /// Ed25519 signature over [dhIdentity] followed by [signedPreKey], by
+  /// [identityKey]. Without it the X25519 identity in a bundle is a bare claim
+  /// and somebody else's DH key could be swapped in.
+  final List<int> dhIdentitySignature;
+
   /// Optional one-time prekey identifier.
   final int? oneTimePreKeyId;
 
@@ -56,6 +62,7 @@ class PreKeyBundle {
         'spk_id': signedPreKeyId,
         'spk': b64u(signedPreKey),
         'spk_sig': b64u(signedPreKeySignature),
+        'dhi_sig': b64u(dhIdentitySignature),
         if (oneTimePreKeyId != null) 'opk_id': oneTimePreKeyId,
         if (oneTimePreKey != null) 'opk': b64u(oneTimePreKey!),
       };
@@ -66,18 +73,37 @@ class PreKeyBundle {
         signedPreKeyId: (json['spk_id'] as num).toInt(),
         signedPreKey: b64uDecode(json['spk'] as String),
         signedPreKeySignature: b64uDecode(json['spk_sig'] as String),
+        dhIdentitySignature: json['dhi_sig'] == null
+            ? const <int>[]
+            : b64uDecode(json['dhi_sig'] as String),
         oneTimePreKeyId: (json['opk_id'] as num?)?.toInt(),
         oneTimePreKey: json['opk'] == null ? null : b64uDecode(json['opk'] as String),
       );
 
-  /// Checks the bundle's self-signature. A caller must do this before using it.
+  /// Checks both of the bundle's self-signatures. A caller must do this before
+  /// using it, and must also check [identityKey] is the identity it asked for.
   Future<bool> verify() async {
     if (signedPreKey.length != 32 || dhIdentity.length != 32 || identityKey.length != 32) {
       return false;
     }
-    return verifyBytes(identityKey, signedPreKey, signedPreKeySignature);
+    if (dhIdentitySignature.isEmpty) return false;
+    if (!await verifyBytes(identityKey, signedPreKey, signedPreKeySignature)) return false;
+    return verifyBytes(
+      identityKey,
+      dhIdentitySigningBytes(dhIdentity: dhIdentity, signedPreKey: signedPreKey),
+      dhIdentitySignature,
+    );
   }
 }
+
+/// The bytes a bundle's `dhi_sig` covers: the X25519 identity key followed by
+/// the signed prekey, under a version prefix.
+Uint8List dhIdentitySigningBytes({required List<int> dhIdentity, required List<int> signedPreKey}) =>
+    concatBytes(<List<int>>[
+      utf8.encode('nabd-bundle-v1'),
+      dhIdentity,
+      signedPreKey,
+    ]);
 
 /// The result of the initiator's half of X3DH.
 class X3dhInitiatorResult {
@@ -105,7 +131,11 @@ class X3dhInitiatorResult {
 Future<X3dhInitiatorResult> x3dhInitiate({
   required PersonaKeys me,
   required PreKeyBundle bundle,
+  List<int>? expectedIdentityKey,
 }) async {
+  if (expectedIdentityKey != null && b64u(bundle.identityKey) != b64u(expectedIdentityKey)) {
+    throw StateError('the prekey bundle belongs to another identity');
+  }
   if (!await bundle.verify()) {
     throw StateError('prekey bundle signature does not verify');
   }
