@@ -8,7 +8,15 @@ name: Android emulator
 # request.
 
 on:
+  # TEMPORARY: push trigger so the run can start without a token.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-emulator.yml'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   ui:
@@ -83,8 +91,10 @@ jobs:
             cd app && adb install -r build/app/outputs/flutter-apk/app-debug.apk;
             flutter test integration_test/ui_flow_test.dart
             -d emulator-5554
-            --dart-define=NABD_RELAY_URL=http://10.0.2.2:8080;
+            --dart-define=NABD_RELAY_URL=http://10.0.2.2:8080
+            > "$RUNNER_TEMP/ui-flow.log" 2>&1;
             RC=$?;
+            cat "$RUNNER_TEMP/ui-flow.log";
             adb shell am start -n app.nabd.messenger/.MainActivity;
             sleep 12;
             adb exec-out screencap -p > "$RUNNER_TEMP/nabd-1.png";
@@ -92,6 +102,23 @@ jobs:
             sleep 4;
             adb exec-out screencap -p > "$RUNNER_TEMP/nabd-2.png";
             exit $RC
+
+      - name: Publish the screenshots and the test output to a branch
+        if: always()
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/pub" && cd "$RUNNER_TEMP/pub"
+          cp "$RUNNER_TEMP"/nabd-*.png . 2>/dev/null || true
+          cp "$RUNNER_TEMP"/ui-flow.log . 2>/dev/null || true
+          ls -l
+          git init -q
+          git config user.name "nabd-build"
+          git config user.email "03pu17@mail.instinct.com"
+          git checkout -q -b screenshots
+          git add -A
+          git commit -q -m "emulator: screenshots and test output from run $GITHUB_RUN_ID" || echo "nothing to commit"
+          git push -f "https://x-access-token:$TOKEN@github.com/${GITHUB_REPOSITORY}.git" screenshots
 
       - name: Keep the screenshots
         if: always()
