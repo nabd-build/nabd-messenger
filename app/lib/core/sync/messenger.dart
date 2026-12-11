@@ -347,6 +347,10 @@ class MessengerService {
   /// Deletes a message for everyone.
   Future<void> deleteMessage({required Chat chat, required Message message}) async {
     final peer = _peerOrRefuse(chat, 'a delete');
+    // Deleting for everybody also forgets the picture or the voice note: leaving
+    // it on the phone would make "deleted" a label on a message whose content is
+    // still there.
+    await db.forgetMedia(message.id);
     await db.updateMessage(message.id, <String, Object?>{'deleted': 1, 'body': ''});
     final updated = await db.message(message.id);
     if (updated != null) _events.add(MessageEvent(chat.id, updated));
@@ -638,7 +642,10 @@ class MessengerService {
         chatId: chat.id,
         payload: payload,
       );
-    } on RelayException catch (e) {
+    } on Object catch (e) {
+      // Anything that stops the seal, a dead relay included, is queued rather
+      // than dropped: the session may be creatable on the next pass, and a
+      // message the user typed is not the place to find out.
       if (retry) {
         await db.enqueueOutbox(
           chatId: chat.id,
@@ -648,7 +655,7 @@ class MessengerService {
           nextAttemptAt: notBefore,
         );
       }
-      _events.add(MessengerError(e.message));
+      _events.add(MessengerError(e is RelayException ? e.message : '$e'));
       return;
     }
     await db.enqueueOutbox(
@@ -688,6 +695,9 @@ class MessengerService {
               payload: inner,
             );
             payload['wire'] = b64u(sealed);
+            // Saved before the send: a retry must send these bytes, not seal the
+            // same message again under a new counter.
+            await db.updateOutboxPayload(id, jsonEncode(payload));
           } on Object catch (e) {
             await _backoff(id, row, e);
             continue;
@@ -708,7 +718,17 @@ class MessengerService {
           }
           sent++;
         } on RelayException catch (e) {
-          if (!e.isRetryable) {
+          if (e.isAuthFailure) {
+            // The session ran out. Log in again and keep the message for the next
+            // pass: an expired token is not a reason to throw away what the user
+            // wrote.
+            try {
+              await relay.renewSession();
+            } on Object {
+              // Still no session: the backoff below tries again later.
+            }
+            await _backoff(id, row, e);
+          } else if (!e.isRetryable) {
             await db.deleteOutbox(id);
             await db.updateMessage(messageId, <String, Object?>{'status': MessageStatus.failed.name});
             _events.add(MessengerError(e.message, retryable: false));
@@ -1031,7 +1051,9 @@ class MessengerService {
         await _storeIncoming(chatId, peer, payload);
         return;
       default:
-        return;
+        // A kind this version does not know: kept with its reason rather than
+        // acknowledged and dropped, so a version that adds it can read it.
+        throw IncomingRefused('a message of a kind this version does not know ($kind)');
     }
   }
 

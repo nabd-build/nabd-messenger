@@ -239,6 +239,17 @@ class RelayClient {
     _tokenExpires = DateTime.fromMillisecondsSinceEpoch((session['expires_at'] as num).toInt() * 1000);
   }
 
+  /// Logs in again even if the token still looks valid here. The relay is the
+  /// one that decides a session is over, so a 401 is the only trustworthy sign
+  /// and this is how a caller acts on it.
+  Future<void> renewSession() async {
+    final keys = _keys;
+    if (keys == null) throw StateError('RelayClient needs authenticate() before use');
+    _token = null;
+    _tokenExpires = null;
+    await authenticate(keys);
+  }
+
   /// Re-authenticates when the stored token is missing or expired.
   Future<void> ensureSession() async {
     if (isAuthenticated) return;

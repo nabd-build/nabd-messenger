@@ -67,6 +67,12 @@ Everything else is L1 or below. No emulator run has ever handed back a screen
 | H9 | Call signals dropped the authenticated sender, so the call handler could not tell who was calling. | L1 | `CallEvent` carries the identity the ratchet authenticated, and the call controller looks up the chat and acts only when that identity is the other side of it. A call id is not a password. 1 case in `app/test/call/call_controller_test.dart`. |
 | M13 | A receipt could name any state it liked. | L1 | The membership half was closed with P4 at `bbb421c`, since the chat is now the one the session opened. The status is now only `delivered` or `read`; anything else is stored as `delivered`. 1 case in `app/test/messenger/route_test.dart`. |
 
+| M14 | An expired session deleted the queued message instead of logging in again. | L1 | A 401 now renews the session and backs the row off, so the message goes out on the next pass instead of being thrown away. |
+| M15 | Only a relay error was queued; any other failure to seal a message dropped it. | L1 | Every failure is queued now, so a message the user typed is not lost because the session could not be built on the first try. |
+| M16 | A message that failed to send was sealed again on each retry, spending a new ratchet counter every time. | L1 | The sealed bytes are written back to the queued row before the send, so a retry sends the same envelope. |
+| M17 | "Delete for everybody" left the picture or voice note on the phone. | L1 | Deleting also forgets the message's media: the cached blob row and the pointer to it. Honest limit: the blob on the relay is left to expire, because a relay that never learned the message was deleted cannot be told without a new protocol message. |
+| L30 | A message of an unknown kind was acknowledged and dropped. | L1 | It is refused and parked with its kind, so a version that understands it can read it. |
+
 ## Fixed after the first external review
 
 | # | Defect | Level | Evidence |

@@ -694,6 +694,15 @@ WHERE ch.persona_index = ?
 
   Future<void> deleteOutbox(int id) => db.delete('outbox', where: 'id = ?', whereArgs: <Object?>[id]);
 
+  /// Saves what a queued row has already been sealed into, so a retry sends the
+  /// same bytes instead of sealing again under a new ratchet counter.
+  Future<void> updateOutboxPayload(int id, String payload) => db.update(
+        'outbox',
+        <String, Object?>{'payload': payload},
+        where: 'id = ?',
+        whereArgs: <Object?>[id],
+      );
+
   /// Drops a message that has not left the phone yet: its outbox rows and the
   /// row itself, so a send the user called back leaves nothing behind.
   Future<int> deleteQueuedMessage(String messageId) async {
@@ -1023,6 +1032,23 @@ WHERE ch.persona_index = ?
         where: 'id = ?',
         whereArgs: <Object?>[id],
       );
+
+  /// Forgets a message's media: its cache row and the pointer to the blob.
+  Future<void> forgetMedia(String messageId) async {
+    final rows = await db.query('messages', columns: <String>['media'], where: 'id = ?', whereArgs: <Object?>[messageId], limit: 1);
+    final raw = rows.isEmpty ? null : rows.first['media'] as String?;
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final media = jsonDecode(raw);
+        if (media is Map && media['blob'] is String) {
+          await db.delete('media_cache', where: 'blob_id = ?', whereArgs: <Object?>[media['blob']]);
+        }
+      } on FormatException {
+        // A media column we cannot read still gets cleared below.
+      }
+    }
+    await db.update('messages', <String, Object?>{'media': null}, where: 'id = ?', whereArgs: <Object?>[messageId]);
+  }
 
   // ------------------------------------------------------------- media cache
 

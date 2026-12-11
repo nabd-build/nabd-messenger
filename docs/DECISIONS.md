@@ -368,3 +368,20 @@ Every choice made without asking the user, and why. Newest last.
 69. **A receipt says delivered or read, nothing else.** The state came off the
     wire as whatever string the sender chose. It is one of the two states a
     receipt can name now, and anything else is stored as delivered.
+
+70. **A 401 is a login problem, not a reason to drop a message.** An expired
+    session deleted the queued row. The client now logs in again and backs the
+    row off, and any failure to seal a message is queued too, so what the user
+    typed survives both.
+71. **A sealed message is sealed once.** The queued row kept only the payload,
+    so each retry sealed it again with a new ratchet counter. The sealed bytes
+    are written back before the send.
+72. **Deleting a message deletes its picture.** "Delete for everybody" cleared
+    the text and left the media cache row and the blob pointer, so the content
+    was still on the phone. Both are dropped now. The blob on the relay is left
+    to expire: the relay never learns about deletions, and inventing a message to
+    tell it would be a protocol change, not a fix.
+73. **A rate-limit test only runs where a limit is advertised.** The new live
+    test assumed the relay advertises 240 a minute; CI starts the Go relay with
+    the limiter turned off, so it skipped nothing and failed. It now skips when
+    the relay advertises 0, which is the relay saying it does not limit.
