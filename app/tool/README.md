@@ -11,6 +11,13 @@ decrypt a reply the same way. Its identity is throwaway and lives only in
 `app/.nabd_say_state.json` (git-ignored), so it is a stranger to the person it
 writes to, not one of their contacts and not a persona of anyone's.
 
+It keeps its identity and its ratchet state in one small state file so a
+reply can be opened later and answered in the same session. Set
+NABD_SAY_STATE to point it at a different file, which is how two throwaway
+identities talk to each other in a test.
+
     cd app
+    dart run tool/nabd_say.dart publish https://relay.example.org
     dart run tool/nabd_say.dart send https://relay.example.org <their-code> "message"
     dart run tool/nabd_say.dart read https://relay.example.org
+    dart run tool/nabd_say.dart reply https://relay.example.org "message"
