@@ -218,6 +218,32 @@ class L10n {
       'checkinOverdue': 'deadline passed',
       'checkinNeedContact': 'Add a contact first, so there is someone to send the note to',
       'checkinRelease': "{name}'s safety check-in was not confirmed before {when}. This message was sent automatically by Nabd.",
+      'callIncoming': 'Incoming call',
+      'callRinging': 'Ringing',
+      'callConnecting': 'Connecting',
+      'callConnected': 'Connected',
+      'callEnded': 'Call ended',
+      'callAccept': 'Answer',
+      'callDecline': 'Decline',
+      'callEnd': 'End',
+      'callMute': 'Mute',
+      'callUnmute': 'Unmute',
+      'callSpeaker': 'Speaker',
+      'callClose': 'Close',
+      'callReasonMissed': 'No answer',
+      'callReasonDeclined': 'Declined',
+      'callReasonFailed': 'Could not connect',
+      'callReasonHangup': 'Ended',
+      'callRowMissed': 'Missed call',
+      'callRowUnanswered': 'Call, no answer',
+      'callRowOutgoing': 'Outgoing call',
+      'callRowIncoming': 'Incoming call',
+      'callRowDeclined': 'Call declined',
+      'callRowFailed': 'Call failed',
+      'callNoTurn': 'Direct connection only. No relay is set, so this call cannot get through a strict mobile network.',
+      'callTurnOn': 'A relay is set, so this call can be relayed if a direct path fails.',
+      'callMicDenied': 'Nabd needs the microphone to make a call.',
+      'callOneAtATime': 'You are already on a call.',
       'min30': '30 minutes',
       'hour1': '1 hour',
       'hour4': '4 hours',
@@ -422,6 +448,32 @@ class L10n {
       'checkinOverdue': 'فات الوقت',
       'checkinNeedContact': 'زيد واحد فالاتصالات باش يكون شكون كيوصلو',
       'checkinRelease': 'تأكيد السلامة ديال {name} ما تأكدش قبل {when}. هاد الرسالة تصيفطت أوتوماتيكيا من نبض.',
+      'callIncoming': 'مكالمة واردة',
+      'callRinging': 'كيرن…',
+      'callConnecting': 'كيتوصل…',
+      'callConnected': 'متصل',
+      'callEnded': 'سالات المكالمة',
+      'callAccept': 'جاوب',
+      'callDecline': 'رفض',
+      'callEnd': 'حبس',
+      'callMute': 'كتم',
+      'callUnmute': 'صوت',
+      'callSpeaker': 'مكبر الصوت',
+      'callClose': 'سد',
+      'callReasonMissed': 'بلا جواب',
+      'callReasonDeclined': 'مرفوضة',
+      'callReasonFailed': 'ما قدرناش نتوصلو',
+      'callReasonHangup': 'سالات',
+      'callRowMissed': 'مكالمة فائتة',
+      'callRowUnanswered': 'مكالمة بلا جواب',
+      'callRowOutgoing': 'مكالمة صادرة',
+      'callRowIncoming': 'مكالمة واردة',
+      'callRowDeclined': 'مكالمة مرفوضة',
+      'callRowFailed': 'مكالمة ما نجحاتش',
+      'callNoTurn': 'اتصال مباشر فقط. ما كاينش ريلاي مضبوط، يعني المكالمة ما تقدرش تدوز من شبكة موبايل صعيبة.',
+      'callTurnOn': 'كاين ريلاي مضبوط، يعني المكالمة تقدر تدوز منو إلا ما لقاوش طريق مباشر.',
+      'callMicDenied': 'نبض محتاج الميكرو باش يعيط.',
+      'callOneAtATime': 'عندك مكالمة خدامة دابا.',
       'min30': '30 دقيقة',
       'hour1': 'ساعة',
       'hour4': '4 سويعات',
@@ -582,7 +634,6 @@ class L10n {
       'attachment': 'Piece jointe',
       'photo': 'Photo',
       'file': 'Fichier',
-      'call': 'Appel',
       'videoCall': 'Appel video',
       'callUnavailable': 'Les appels exigent la version WebRTC, voir le README',
       'close': 'Fermer',
@@ -626,6 +677,32 @@ class L10n {
       'checkinOverdue': 'délai dépassé',
       'checkinNeedContact': "Ajoutez un contact d'abord, pour avoir quelqu'un à qui envoyer la note",
       'checkinRelease': "Le check-in de {name} n'a pas été confirmé avant {when}. Ce message a été envoyé automatiquement par Nabd.",
+      'callIncoming': 'Appel entrant',
+      'callRinging': 'Sonnerie',
+      'callConnecting': 'Connexion',
+      'callConnected': 'En appel',
+      'callEnded': 'Appel terminé',
+      'callAccept': 'Répondre',
+      'callDecline': 'Refuser',
+      'callEnd': 'Raccrocher',
+      'callMute': 'Muet',
+      'callUnmute': 'Micro',
+      'callSpeaker': 'Haut-parleur',
+      'callClose': 'Fermer',
+      'callReasonMissed': 'Sans réponse',
+      'callReasonDeclined': 'Refusé',
+      'callReasonFailed': 'Connexion impossible',
+      'callReasonHangup': 'Terminé',
+      'callRowMissed': 'Appel manqué',
+      'callRowUnanswered': 'Appel sans réponse',
+      'callRowOutgoing': 'Appel sortant',
+      'callRowIncoming': 'Appel entrant',
+      'callRowDeclined': 'Appel refusé',
+      'callRowFailed': 'Appel échoué',
+      'callNoTurn': "Connexion directe seulement. Aucun relais n'est configuré : cet appel ne passera pas un réseau mobile strict.",
+      'callTurnOn': 'Un relais est configuré : cet appel peut être relayé si la connexion directe échoue.',
+      'callMicDenied': 'Nabd a besoin du micro pour appeler.',
+      'callOneAtATime': 'Vous êtes déjà en appel.',
       'min30': '30 minutes',
       'hour1': '1 heure',
       'hour4': '4 heures',
@@ -843,4 +920,31 @@ class L10n {
   /// The one line a released check-in adds under the user's own note.
   String checkinRelease(String name, String when) =>
       t('checkinRelease').replaceAll('{name}', name).replaceAll('{when}', when);
+
+  String get callIncoming => t('callIncoming');
+  String get callRinging => t('callRinging');
+  String get callConnecting => t('callConnecting');
+  String get callConnected => t('callConnected');
+  String get callEnded => t('callEnded');
+  String get callAccept => t('callAccept');
+  String get callDecline => t('callDecline');
+  String get callEnd => t('callEnd');
+  String get callMute => t('callMute');
+  String get callUnmute => t('callUnmute');
+  String get callSpeaker => t('callSpeaker');
+  String get callClose => t('callClose');
+  String get callReasonMissed => t('callReasonMissed');
+  String get callReasonDeclined => t('callReasonDeclined');
+  String get callReasonFailed => t('callReasonFailed');
+  String get callReasonHangup => t('callReasonHangup');
+  String get callRowMissed => t('callRowMissed');
+  String get callRowUnanswered => t('callRowUnanswered');
+  String get callRowOutgoing => t('callRowOutgoing');
+  String get callRowIncoming => t('callRowIncoming');
+  String get callRowDeclined => t('callRowDeclined');
+  String get callRowFailed => t('callRowFailed');
+  String get callNoTurn => t('callNoTurn');
+  String get callTurnOn => t('callTurnOn');
+  String get callMicDenied => t('callMicDenied');
+  String get callOneAtATime => t('callOneAtATime');
 }

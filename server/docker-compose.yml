@@ -22,5 +22,30 @@ services:
       NABD_TRUST_PROXY: "false"
     volumes:
       - nabd-data:/data
+  # Optional. This is the only way to get relayed calls without paying anyone:
+  # a TURN server on your own machine. Start it with
+  #   docker compose --profile turn up -d
+  # then put turn:YOUR-HOST:3478 with the user and password below into
+  # Settings -> Calls in the app. Change the password.
+  turn:
+    image: coturn/coturn:4.6-alpine
+    container_name: nabd-turn
+    profiles: ["turn"]
+    restart: unless-stopped
+    # Host networking: TURN needs a wide UDP port range, and Docker's userland
+    # proxy cannot carry it.
+    network_mode: host
+    command:
+      - --listening-port=3478
+      - --fingerprint
+      - --lt-cred-mech
+      - --user=nabd:nabd-turn-password
+      - --realm=nabd
+      - --min-port=49160
+      - --max-port=49200
+      - --no-cli
+      - --no-tls
+      - --log-file=stdout
+
 volumes:
   nabd-data:

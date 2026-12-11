@@ -51,7 +51,7 @@ everything the relay carries is encrypted on the device before it leaves.
 | App lock (PIN) | Working | `test/widget_test.dart` renders it |
 | Arabic / English / French, RTL, light/dark | Working | `test/widget_test.dart` |
 | Encrypted backup export | Working (service); import not wired to the UI | `lib/core/sync/backup.dart` |
-| Calls (WebRTC) | **Not done** | needs `flutter_webrtc`; issue #8 |
+| Calls (WebRTC audio) | Built, **unproven until the emulator call job runs** | `test/call/` (15 cases: the state machine on both sides with a fake microphone, the signals, the ICE configuration); `integration_test/call_test.dart` places a real call between two identities through the relay on an emulator. STUN only: `docs/CALLS.md` says plainly which networks that fails on |
 | Status, capsules, check-in, memory lane, mesh, voice notes, tone guard, duress PIN | **Not done** (some have storage + payload support only) | see `docs/NEXT_STEPS.md` |
 
 The Android APK is built from this repository (see `docs/BUILD.md`, including

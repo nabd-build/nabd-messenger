@@ -7,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/call/call_row.dart';
 import '../../core/l10n/strings.dart';
 import '../../core/media/voice_note.dart';
 import '../../core/platform/location.dart';
@@ -17,6 +18,8 @@ import '../../core/models/models.dart';
 import '../../core/state/app_controller.dart';
 import '../../core/state/services.dart';
 import '../../core/sync/messenger.dart';
+import '../../core/theme/theme.dart';
+import '../call/call_screen.dart';
 
 /// What the person chose when Tone Guard offered to hold the message.
 enum _ToneChoice { anyway, wait, soften }
@@ -326,6 +329,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     });
   }
 
+  /// Starts a call with the other side of this chat and shows the call screen.
+  Future<void> _startCall(Chat chat, L10n l10n) async {
+    final services = ref.read(appControllerProvider).services;
+    if (services == null) return;
+    if (services.calls.state.busy) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.callOneAtATime)));
+      return;
+    }
+    unawaited(services.calls.dial(chat));
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CallScreen()));
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(appControllerProvider);
@@ -344,6 +359,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ],
         ),
         actions: <Widget>[
+          if (chat != null && chat.peerIdentity != null)
+            IconButton(
+              tooltip: l10n.call,
+              icon: const Icon(Icons.call_outlined),
+              onPressed: () => _startCall(chat, l10n),
+            ),
           if (chat != null && chat.peerIdentity != null)
             IconButton(
               tooltip: l10n.emergencyContact,
@@ -368,6 +389,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     itemCount: _messages.length,
                     itemBuilder: (context, index) {
                       final message = _messages[index];
+                      if (message.kind == MessageKind.call) {
+                        final row = CallRow.parse(message.body);
+                        if (row != null) return _CallBubble(row: row, l10n: l10n);
+                      }
                       return _Bubble(
                         message: message,
                         capsule: _capsules[message.id],
@@ -940,4 +965,40 @@ String _durationLabel(Object? value) {
   final minutes = total ~/ 60;
   final seconds = total % 60;
   return '$minutes:${seconds.toString().padLeft(2, '0')}';
+}
+
+/// A finished call, shown in the conversation the way a person reads it: who
+/// called whom, whether it was answered, and how long it lasted. Missed and
+/// failed calls are the only rows drawn in clay.
+class _CallBubble extends StatelessWidget {
+  const _CallBubble({required this.row, required this.l10n});
+
+  final CallRow row;
+  final L10n l10n;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colour = row.missedLike ? nabdClay : theme.colorScheme.onSurfaceVariant;
+    final icon = row.failed
+        ? Icons.call_end
+        : row.outgoing
+            ? Icons.call_made
+            : Icons.call_received;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          Icon(icon, size: 15, color: colour),
+          const SizedBox(width: 6),
+          Text(row.label(l10n), style: TextStyle(fontSize: 12.5, color: colour)),
+          if (row.seconds > 0) ...<Widget>[
+            const SizedBox(width: 6),
+            Text(row.durationLabel, style: TextStyle(fontSize: 12.5, color: colour)),
+          ],
+        ],
+      ),
+    );
+  }
 }

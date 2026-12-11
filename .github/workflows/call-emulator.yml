@@ -1,0 +1,109 @@
+name: Call on an emulator
+
+# Proves one real call: two identities, two real WebRTC peer connections, real
+# audio capture, and the signalling crossing the relay the app ships with. Both
+# ends live in one process because the runner has one device; everything else is
+# the production path.
+#
+# Slow, about 20 minutes. It runs when the call code changes, and on demand.
+# The job log is the evidence: one NABD-CALL line per stage.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/lib/core/call/**'
+      - 'app/lib/features/call/**'
+      - 'app/integration_test/call_test.dart'
+      - 'app/android/**'
+      - 'app/pubspec.yaml'
+      - '.github/workflows/call-emulator.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  call:
+    name: A real call between two identities
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.2
+          cache: true
+
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # A real Gradle build, so the WebRTC native libraries are compiled and
+      # packaged here and not only in the Dart test runner.
+      - name: Build the debug APK
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build apk --debug --target-platform android-arm64,android-x64
+          unzip -l build/app/outputs/flutter-apk/app-debug.apk | grep -E 'lib/(arm64-v8a|x86_64)/libflutter_webrtc' || true
+
+      - name: Run the call on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: default
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -no-boot-anim
+            -camera-back none -camera-front none
+          # The runner sends each line of `script` to its own shell, so this has
+          # to stay on one line.
+          script: >-
+            adb wait-for-device;
+            for i in $(seq 1 60); do if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi; sleep 3; done;
+            cd app && adb install -r build/app/outputs/flutter-apk/app-debug.apk;
+            adb shell pm grant app.nabd.messenger android.permission.RECORD_AUDIO || true;
+            adb logcat -c;
+            timeout 600 flutter test integration_test/call_test.dart -d emulator-5554 2>&1 | tee "$RUNNER_TEMP/call.log";
+            RC=${PIPESTATUS[0]};
+            adb logcat -d > "$RUNNER_TEMP/logcat-call.txt";
+            exit $RC
+
+      - name: Keep the call log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: call-log
+          path: |
+            ${{ runner.temp }}/call.log
+            ${{ runner.temp }}/logcat-call.txt
+          if-no-files-found: warn
+
+      - name: Publish the call log to a branch
+        if: always()
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/pub" && cd "$RUNNER_TEMP/pub"
+          cp "$RUNNER_TEMP"/call.log "$RUNNER_TEMP"/logcat-call.txt . 2>/dev/null || true
+          grep 'NABD-CALL' call.log > nabd-call-lines.txt 2>/dev/null || true
+          git init -q
+          git config user.name "nabd-build"
+          git config user.email "03pu17@mail.instinct.com"
+          git checkout -q -b call-log
+          git add -A
+          git commit -q -m "call: emulator log from run $GITHUB_RUN_ID" || echo "nothing to commit"
+          git push -f "https://x-access-token:$TOKEN@github.com/${GITHUB_REPOSITORY}.git" call-log

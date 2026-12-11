@@ -1,7 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Internet for the relay and WebRTC; no other permission is required to
          send and receive text. Camera and microphone are requested in context
-         when the user scans a code or records a voice note. -->
+         when the user scans a code, records a voice note, or starts a call.
+         A call needs RECORD_AUDIO and MODIFY_AUDIO_SETTINGS: WebRTC captures the
+         microphone and routes the audio to the earpiece or the speaker. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>

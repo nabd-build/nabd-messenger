@@ -4,8 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/l10n/strings.dart';
+import 'core/platform/navigation.dart';
 import 'core/state/app_controller.dart';
 import 'core/theme/theme.dart';
+import 'features/call/call_screen.dart';
 import 'features/chats/chat_list_screen.dart';
 import 'features/lock/lock_screen.dart';
 import 'features/onboarding/onboarding_screen.dart';
@@ -19,12 +21,28 @@ class NabdApp extends ConsumerStatefulWidget {
 }
 
 class _NabdAppState extends ConsumerState<NabdApp> {
+  bool _callRouteOpen = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(appControllerProvider.notifier).bootstrap();
+      final controller = ref.read(appControllerProvider.notifier);
+      controller.onIncomingCall = _openCallScreen;
+      controller.bootstrap();
     });
+  }
+
+  /// Puts the call screen in front when a call starts ringing, once.
+  void _openCallScreen() {
+    final navigator = nabdNavigator.currentState;
+    if (navigator == null || _callRouteOpen) return;
+    _callRouteOpen = true;
+    unawaited(
+      navigator
+          .push(MaterialPageRoute<void>(builder: (_) => const CallScreen()))
+          .whenComplete(() => _callRouteOpen = false),
+    );
   }
 
   @override
@@ -33,6 +51,7 @@ class _NabdAppState extends ConsumerState<NabdApp> {
     final l10n = L10n(state.locale.languageCode);
     return MaterialApp(
       title: l10n.appName,
+      navigatorKey: nabdNavigator,
       debugShowCheckedModeBanner: false,
       theme: nabdTheme(Brightness.light),
       darkTheme: nabdTheme(Brightness.dark),

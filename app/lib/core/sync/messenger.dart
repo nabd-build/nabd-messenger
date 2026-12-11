@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as c;
 
+import '../call/call_signals.dart';
 import '../crypto/bytes.dart';
 import '../crypto/kdf.dart';
 import '../crypto/sender_key.dart';
@@ -45,10 +46,8 @@ class TypingEvent extends MessengerEvent {
 
 /// An inbound call signal.
 class CallEvent extends MessengerEvent {
-  const CallEvent(this.chatId, this.signal, this.data);
-  final String chatId;
-  final String signal;
-  final Map<String, dynamic> data;
+  const CallEvent(this.message);
+  final CallSignalMessage message;
 }
 
 /// A status was posted or received.
@@ -335,6 +334,32 @@ class MessengerService {
       payload: typingPayload(chatId: chat.id, on: typing),
       retry: false,
     );
+  }
+
+  /// Sends one call signal to the other side of [chat].
+  ///
+  /// Call signals skip the outbox on purpose: an ICE candidate that waits for a
+  /// retry is a candidate that arrives after the call gave up, and a hang-up
+  /// that waits is a call that will not end. One immediate attempt; the call
+  /// layer decides what a failure means.
+  Future<void> sendCallSignal({
+    required String chatId,
+    required String callId,
+    required String signal,
+    required Map<String, dynamic> data,
+  }) async {
+    final chat = await db.chat(chatId);
+    final peer = chat?.peerIdentity;
+    if (chat == null || peer == null) {
+      throw StateError('this chat has no single other side to signal');
+    }
+    final sealed = await sessions.seal(
+      relay: relay,
+      peerIdentity: peer,
+      chatId: chat.id,
+      payload: callPayload(chatId: chat.id, callId: callId, signal: signal, data: data),
+    );
+    await relay.sendEnvelope(to: peer, id: newNabdId(), ciphertext: sealed);
   }
 
   /// Acknowledges read state, which also tells the peer.
@@ -768,11 +793,8 @@ class MessengerService {
         }
         return;
       case PayloadKind.call:
-        _events.add(CallEvent(
-          chatId,
-          payload['s'] as String? ?? '',
-          payload['d'] as Map<String, dynamic>? ?? const <String, dynamic>{},
-        ));
+        final signal = CallSignalMessage.fromPayload(payload);
+        if (signal != null) _events.add(CallEvent(signal));
         return;
       case PayloadKind.senderKey:
         final groupId = payload['g'] as String?;

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../call/call_controller.dart';
 import '../crypto/keys.dart';
 import '../db/database.dart';
 import '../l10n/strings.dart';
@@ -22,6 +23,7 @@ class Services {
     required this.relay,
     required this.sessions,
     required this.messenger,
+    required this.calls,
     required this.locale,
     required this.themeMode,
   });
@@ -33,6 +35,9 @@ class Services {
   final RelayClient relay;
   final SessionManager sessions;
   final MessengerService messenger;
+
+  /// The one call this persona can have at a time.
+  final CallController calls;
   final Locale locale;
   final ThemeMode themeMode;
 
@@ -59,11 +64,13 @@ class Services {
         relay: relay,
         sessions: sessions,
         messenger: messenger,
+        calls: calls,
         locale: locale ?? this.locale,
         themeMode: themeMode ?? this.themeMode,
       );
 
   Future<void> dispose() async {
+    calls.dispose();
     await messenger.dispose();
     relay.close();
     await db.close();

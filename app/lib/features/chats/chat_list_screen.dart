@@ -3,14 +3,16 @@
 // The look is the design he chose: a warm cream ground, the Nabd wordmark with
 // its heartbeat, a row of persona chips, a quiet connection pill, flat rows
 // with tinted avatars, and the special states of this app shown as what they
-// are (a locked capsule, a voice note). Nothing here draws a control that does
-// nothing: the chips are personas, the pill is the relay's real state, and the
-// calls tab is absent because calls are not built.
+// are (a locked capsule, a voice note, a missed call). Nothing here draws a
+// control that does nothing: the chips are personas, the pill is the relay's
+// real state, and there is no calls tab because a call starts from the
+// conversation it belongs to.
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/call/call_row.dart';
 import '../../core/l10n/strings.dart';
 import '../../core/models/models.dart';
 import '../../core/state/app_controller.dart';
@@ -712,6 +714,34 @@ class PreviewLine extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: TextStyle(fontSize: 13.5, color: subtle, fontStyle: FontStyle.italic),
       );
+    }
+    if (preview.kind == 'call') {
+      final call = CallRow.parse(preview.body);
+      if (call != null) {
+        final colour = call.missedLike ? nabdClay : subtle;
+        return Row(
+          children: <Widget>[
+            Icon(
+              call.missedLike
+                  ? Icons.call_missed
+                  : call.outgoing
+                      ? Icons.call_made
+                      : Icons.call_received,
+              size: 14,
+              color: colour,
+            ),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                call.label(l10n),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13.5, color: colour),
+              ),
+            ),
+          ],
+        );
+      }
     }
     final IconData? icon = switch (preview.kind) {
       'voice' => Icons.mic_none,

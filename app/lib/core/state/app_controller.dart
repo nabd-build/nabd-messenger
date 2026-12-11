@@ -10,6 +10,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../call/call_controller.dart';
+import '../call/call_signals.dart';
+import '../call/media_engine.dart';
 import '../crypto/bytes.dart';
 import '../crypto/keys.dart';
 import '../crypto/kdf.dart';
@@ -140,21 +143,58 @@ class AppController extends Notifier<AppState> {
   static const String _localeKey = 'nabd.locale';
   static const String _themeKey = 'nabd.theme';
   static const String _relayKey = 'nabd.relay_url';
+  static const String _turnUrlKey = 'nabd.turn_url';
+  static const String _turnUserKey = 'nabd.turn_user';
+  static const String _turnPassKey = 'nabd.turn_pass';
   static const String _lockKey = 'nabd.lock_enabled';
   static const String _toneGuardKey = 'nabd.tone_guard';
 
   StreamSubscription<MessengerEvent>? _events;
   Timer? _pollTimer;
+  Timer? _callPollTimer;
   NabdNotifier? _notifier;
+
+  /// Called when a call starts ringing on this side, so the app can put the
+  /// call screen in front of whatever is open. Set by the app widget.
+  void Function()? onIncomingCall;
 
   @override
   AppState build() {
     ref.onDispose(() {
       _events?.cancel();
       _pollTimer?.cancel();
+      _callPollTimer?.cancel();
     });
     return const AppState();
   }
+
+  /// The ICE servers a call may use: free STUN always, plus a TURN relay when
+  /// the person configured one. TURN credentials live in secure storage and are
+  /// never written to a log or shown in the UI.
+  Future<IceConfig> _iceConfig() async {
+    final url = await _secure.read(key: _turnUrlKey) ?? '';
+    if (url.trim().isEmpty) return IceConfig.stunOnly;
+    final user = await _secure.read(key: _turnUserKey) ?? '';
+    final pass = await _secure.read(key: _turnPassKey) ?? '';
+    if (pass.isEmpty) return IceConfig.stunOnly;
+    return IceConfig.withTurn(url: url, username: user, credential: pass);
+  }
+
+  /// Stores a TURN relay for calls, or clears it when [url] is empty.
+  Future<void> setTurn({required String url, required String username, required String password}) async {
+    if (url.trim().isEmpty) {
+      await _secure.delete(key: _turnUrlKey);
+      await _secure.delete(key: _turnUserKey);
+      await _secure.delete(key: _turnPassKey);
+      return;
+    }
+    await _secure.write(key: _turnUrlKey, value: url.trim());
+    await _secure.write(key: _turnUserKey, value: username.trim());
+    await _secure.write(key: _turnPassKey, value: password);
+  }
+
+  /// What calls currently have available, for the settings screen.
+  Future<IceConfig> callIceConfig() => _iceConfig();
 
   /// Reads stored settings and brings the app up.
   Future<void> bootstrap() async {
@@ -345,6 +385,14 @@ class AppController extends Notifier<AppState> {
       personaIndex: persona.index,
       selfIdentity: keys.identity,
     );
+    final calls = CallController(
+      db: db,
+      selfIdentity: keys.identity,
+      sendSignal: (String chatId, String callId, String signal, Map<String, dynamic> data) =>
+          messenger.sendCallSignal(chatId: chatId, callId: callId, signal: signal, data: data),
+      mediaFactory: WebRtcCallMedia.new,
+      ice: _iceConfig,
+    )..onRowStored = refresh;
     return Services(
       db: db,
       masterSeed: seed,
@@ -353,6 +401,7 @@ class AppController extends Notifier<AppState> {
       relay: relay,
       sessions: sessions,
       messenger: messenger,
+      calls: calls,
       locale: locale,
       themeMode: themeMode,
     );
@@ -376,6 +425,9 @@ class AppController extends Notifier<AppState> {
       await services.sessions.publishBundle(services.relay);
       state = state.copyWith(relayReachable: true, relayLimits: limits, clearError: true);
       _events?.cancel();
+      services.calls.onRowStored = refresh;
+      services.calls.removeListener(_onCallStateChanged);
+      services.calls.addListener(_onCallStateChanged);
       _events = services.messenger.events.listen((event) {
         switch (event) {
           case MessageEvent(:final chatId):
@@ -385,8 +437,9 @@ class AppController extends Notifier<AppState> {
             unawaited(refresh());
           case MessengerError(:final message):
             state = state.copyWith(error: message);
+          case CallEvent(:final message):
+            services.calls.handleSignal(message);
           case TypingEvent():
-          case CallEvent():
           case StatusEvent():
             break;
         }
@@ -425,6 +478,27 @@ class AppController extends Notifier<AppState> {
       quietStart: services.persona.quietStart,
       quietEnd: services.persona.quietEnd,
     );
+  }
+
+  /// Keeps the relay polled fast enough for a call to ring and connect, and
+  /// puts the call screen in front when a call arrives. Outside a call the app
+  /// goes back to its slow cadence so a phone on a battery is not polling once
+  /// a second for nothing.
+  void _onCallStateChanged() {
+    final services = state.services;
+    if (services == null) return;
+    final call = services.calls.state;
+    if (call.needsFastPoll) {
+      _callPollTimer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+        unawaited(services.messenger.pollOnce());
+      });
+    } else if (_callPollTimer != null) {
+      _callPollTimer!.cancel();
+      _callPollTimer = null;
+    }
+    if (call.incoming && call.phase == CallPhase.ringing) {
+      onIncomingCall?.call();
+    }
   }
 
   /// Reloads the lists the UI shows.
@@ -472,7 +546,16 @@ class AppController extends Notifier<AppState> {
       personaIndex: index,
       selfIdentity: keys.identity,
     );
+    final calls = CallController(
+      db: services.db,
+      selfIdentity: keys.identity,
+      sendSignal: (String chatId, String callId, String signal, Map<String, dynamic> data) =>
+          messenger.sendCallSignal(chatId: chatId, callId: callId, signal: signal, data: data),
+      mediaFactory: WebRtcCallMedia.new,
+      ice: _iceConfig,
+    )..onRowStored = refresh;
     await services.messenger.dispose();
+    services.calls.dispose();
     services.relay.close();
     final updated = Services(
       db: services.db,
@@ -482,6 +565,7 @@ class AppController extends Notifier<AppState> {
       relay: relay,
       sessions: sessions,
       messenger: messenger,
+      calls: calls,
       locale: services.locale,
       themeMode: services.themeMode,
     );
@@ -528,7 +612,16 @@ class AppController extends Notifier<AppState> {
       selfIdentity: services.identity,
     );
     await services.messenger.dispose();
+    services.calls.dispose();
     services.relay.close();
+    final calls = CallController(
+      db: services.db,
+      selfIdentity: services.keys.identity,
+      sendSignal: (String chatId, String callId, String signal, Map<String, dynamic> data) =>
+          messenger.sendCallSignal(chatId: chatId, callId: callId, signal: signal, data: data),
+      mediaFactory: WebRtcCallMedia.new,
+      ice: _iceConfig,
+    )..onRowStored = refresh;
     final updated = Services(
       db: services.db,
       masterSeed: services.masterSeed,
@@ -537,6 +630,7 @@ class AppController extends Notifier<AppState> {
       relay: relay,
       sessions: services.sessions,
       messenger: messenger,
+      calls: calls,
       locale: services.locale,
       themeMode: services.themeMode,
     );
