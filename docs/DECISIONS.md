@@ -236,3 +236,15 @@ Every choice made without asking the user, and why. Newest last.
     any bundle that names another one. Both are covered by
     `app/test/crypto/init_auth_test.dart` (11 cases: a real init opens, and ten
     ways of faking one do not).
+51. **A message that cannot be read is kept, not dropped.** Polling used to
+    acknowledge every envelope whatever happened to it, so an undecryptable
+    message vanished with one line in the log. Now the ack comes only after the
+    message is stored: a failure that could be temporary (no session yet, a
+    database that was busy) leaves the envelope on the relay for the next poll,
+    three polls in a row at most; a failure that can never clear (malformed,
+    unsigned, wrongly signed, replayed) parks the ciphertext at once; and a
+    message that opened but whose routing threw parks its plaintext, because the
+    ratchet has already moved and the bytes can no longer be replayed. The
+    parked rows live in the encrypted database with their reason, and Settings
+    shows how many there are with one button to file them again. The schema
+    moves to 3 for the two tables, with a migration, not a wipe.

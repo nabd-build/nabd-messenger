@@ -94,6 +94,13 @@ class L10n {
       'selfTestOffline':
           'No connection to the relay, so the network stages were skipped. Everything that runs on the phone passed.',
       'selfTestSeconds': 'Finished in {n} seconds.',
+      'parkedTitle': 'Messages that could not be read',
+      'parkedBody':
+          'A message arrived and could not be filed. It is kept on this phone with the reason, not thrown away. Reading it again works once the cause is gone.',
+      'parkedCount': '{n} waiting',
+      'parkedRetry': 'Try again',
+      'parkedNothing': 'Nothing is waiting.',
+      'parkedRetried': '{n} filed.',
 
       'appLock': 'App lock',
       'appLockBody': 'Ask for a PIN or fingerprint when the app opens.',
@@ -324,6 +331,13 @@ class L10n {
       'selfTestOffline':
           'لا اتصال بالخادم، لذلك تُخطّيت مراحل الشبكة. كل ما يعمل على الهاتف نجح.',
       'selfTestSeconds': 'انتهى في {n} ثانية.',
+      'parkedTitle': 'رسائل تعذّر قراءتها',
+      'parkedBody':
+          'وصلت رسالة وتعذّر حفظها. تُبقى على هذا الهاتف مع سببها، ولا تُرمى. تُقرأ مرة أخرى بعد زوال السبب.',
+      'parkedCount': '{n} في الانتظار',
+      'parkedRetry': 'أعد المحاولة',
+      'parkedNothing': 'لا شيء في الانتظار.',
+      'parkedRetried': 'حُفظت {n}.',
 
       'appLock': 'قفل التطبيق',
       'appLockBody': 'طلب كود ولا بصمة مللي كتحل التطبيق.',
@@ -554,6 +568,13 @@ class L10n {
       'selfTestOffline':
           'Pas de connexion au relais, les etapes reseau ont donc ete ignorees. Tout ce qui tourne sur le telephone a reussi.',
       'selfTestSeconds': 'Termine en {n} secondes.',
+      'parkedTitle': 'Messages illisibles',
+      'parkedBody':
+          'Un message est arrive et n\'a pas pu etre classe. Il est garde sur ce telephone avec sa raison, pas jete. Il se lit de nouveau quand la cause a disparu.',
+      'parkedCount': '{n} en attente',
+      'parkedRetry': 'Reessayer',
+      'parkedNothing': 'Rien en attente.',
+      'parkedRetried': '{n} classes.',
 
       'appLock': "Verrouillage de l'application",
       'appLockBody': "Demander un code ou une empreinte a l'ouverture.",
@@ -793,6 +814,12 @@ class L10n {
   String get selfTestRunning => t('selfTestRunning');
   String get selfTestOffline => t('selfTestOffline');
   String selfTestSeconds(int n) => t('selfTestSeconds').replaceAll('{n}', '$n');
+  String get parkedTitle => t('parkedTitle');
+  String get parkedBody => t('parkedBody');
+  String parkedCount(int n) => t('parkedCount').replaceAll('{n}', '$n');
+  String get parkedRetry => t('parkedRetry');
+  String get parkedNothing => t('parkedNothing');
+  String parkedRetried(int n) => t('parkedRetried').replaceAll('{n}', '$n');
 
   String get appLock => t('appLock');
   String get appLockBody => t('appLockBody');

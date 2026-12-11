@@ -366,6 +366,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
               ),
             ),
+            FutureBuilder<int>(
+              future: services == null ? Future<int>.value(0) : services.messenger.parkedCount(),
+              builder: (context, snapshot) {
+                final count = snapshot.data ?? 0;
+                if (count == 0) return const SizedBox.shrink();
+                return ListTile(
+                  leading: Icon(Icons.mark_email_unread_outlined, color: Theme.of(context).colorScheme.error),
+                  title: Text(l10n.parkedTitle),
+                  subtitle: Text('${l10n.parkedBody}\n${l10n.parkedCount(count)}'),
+                  trailing: TextButton(
+                    onPressed: () async {
+                      final filed = await services!.messenger.replayParked();
+                      if (!context.mounted) return;
+                      setState(() {});
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(filed == 0 ? l10n.parkedNothing : l10n.parkedRetried(filed))),
+                      );
+                    },
+                    child: Text(l10n.parkedRetry),
+                  ),
+                );
+              },
+            ),
             ListTile(
               leading: const Icon(Icons.lock_outline),
               title: Text(l10n.appLock),

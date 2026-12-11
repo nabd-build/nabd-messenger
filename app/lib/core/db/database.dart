@@ -10,7 +10,7 @@ import 'package:sqflite_sqlcipher/sqflite.dart';
 import '../models/models.dart';
 
 /// Schema version. Bumped only with a migration in [_migrate].
-const int nabdSchemaVersion = 2;
+const int nabdSchemaVersion = 3;
 
 const String _schema = '''
 CREATE TABLE personas (
@@ -110,6 +110,21 @@ CREATE TABLE prekeys (
 CREATE TABLE seen_envelopes (
   id TEXT PRIMARY KEY,
   seen_at INTEGER NOT NULL
+);
+CREATE TABLE envelope_attempts (
+  id TEXT PRIMARY KEY,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE parked_envelopes (
+  id TEXT PRIMARY KEY,
+  from_identity TEXT NOT NULL DEFAULT '',
+  ciphertext TEXT NOT NULL DEFAULT '',
+  payload TEXT NOT NULL DEFAULT '',
+  chat_id TEXT NOT NULL DEFAULT '',
+  error TEXT NOT NULL DEFAULT '',
+  parked_at INTEGER NOT NULL
 );
 CREATE TABLE sender_keys (
   group_id TEXT NOT NULL,
@@ -281,6 +296,28 @@ CREATE TABLE mesh_bundles (
 )''');
       await db.execute('CREATE INDEX mesh_bundles_recipient ON mesh_bundles(recipient)');
       await db.execute('CREATE INDEX mesh_bundles_expiry ON mesh_bundles(expires_at)');
+    }
+    if (from < 3) {
+      // A message that could not be read used to be dropped on the floor. Now
+      // it is retried a few times and then kept here, with the reason, so it
+      // can be read again instead of vanishing.
+      await db.execute('''
+CREATE TABLE IF NOT EXISTS envelope_attempts (
+  id TEXT PRIMARY KEY,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
+)''');
+      await db.execute('''
+CREATE TABLE IF NOT EXISTS parked_envelopes (
+  id TEXT PRIMARY KEY,
+  from_identity TEXT NOT NULL DEFAULT '',
+  ciphertext TEXT NOT NULL DEFAULT '',
+  payload TEXT NOT NULL DEFAULT '',
+  chat_id TEXT NOT NULL DEFAULT '',
+  error TEXT NOT NULL DEFAULT '',
+  parked_at INTEGER NOT NULL
+)''');
     }
   }
 
@@ -748,6 +785,63 @@ WHERE ch.persona_index = ?
         <String, Object?>{'id': id, 'seen_at': DateTime.now().millisecondsSinceEpoch},
         conflictAlgorithm: ConflictAlgorithm.ignore,
       );
+
+  /// Counts one failed attempt at opening an envelope and returns the new
+  /// count. A transient failure is retried on the next poll; a message that
+  /// keeps failing is parked rather than lost.
+  Future<int> bumpEnvelopeAttempt(String id, String error) async {
+    final rows = await db.query('envelope_attempts', where: 'id = ?', whereArgs: <Object?>[id], limit: 1);
+    final attempts = (rows.isEmpty ? 0 : (rows.first['attempts'] as num).toInt()) + 1;
+    await db.insert(
+      'envelope_attempts',
+      <String, Object?>{
+        'id': id,
+        'attempts': attempts,
+        'last_error': error,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    return attempts;
+  }
+
+  Future<void> clearEnvelopeAttempts(String id) =>
+      db.delete('envelope_attempts', where: 'id = ?', whereArgs: <Object?>[id]);
+
+  /// Keeps a message that could not be read or routed. Either [ciphertext] (it
+  /// never opened) or [payload] (it opened but routing threw) is set.
+  Future<void> parkEnvelope({
+    required String id,
+    required String fromIdentity,
+    required String error,
+    String ciphertext = '',
+    String payload = '',
+    String chatId = '',
+  }) =>
+      db.insert(
+        'parked_envelopes',
+        <String, Object?>{
+          'id': id,
+          'from_identity': fromIdentity,
+          'ciphertext': ciphertext,
+          'payload': payload,
+          'chat_id': chatId,
+          'error': error,
+          'parked_at': DateTime.now().millisecondsSinceEpoch,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+  Future<List<Map<String, Object?>>> parkedEnvelopes() =>
+      db.query('parked_envelopes', orderBy: 'parked_at ASC');
+
+  Future<int> parkedEnvelopeCount() async {
+    final rows = await db.rawQuery('SELECT COUNT(*) AS n FROM parked_envelopes');
+    return (rows.first['n'] as num).toInt();
+  }
+
+  Future<void> deleteParkedEnvelope(String id) =>
+      db.delete('parked_envelopes', where: 'id = ?', whereArgs: <Object?>[id]);
 
   // ------------------------------------------------------------ sender keys
 

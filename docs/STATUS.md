@@ -44,6 +44,7 @@ Everything else is L1 or below. No emulator run has ever handed back a screen
 | --- | --- | --- | --- |
 | C1 | An unsigned initial message could be replayed or re-addressed by the relay to reset a session or impersonate a sender. | L1 | The init is now Ed25519-signed over its routing fields and key material, and the receiver checks the signature, the associated data, the relay-stamped sender and a stored `(from, dhi, ek)` fingerprint. 7 attack cases in `app/test/crypto/init_auth_test.dart`. |
 | C2 | A prekey bundle was not bound to the identity it named. | L1 | `dhi_sig` covers `dh_identity \|\| spk`, and key agreement refuses a bundle for another identity. 4 cases in the same file. |
+| S1 | A message that failed to open was acknowledged and dropped, so a lost message was silent. | L1 | Nothing is acked before it is stored. A failure that could clear is retried for three polls and stays on the relay; one that cannot is parked in the encrypted database with its reason, and one that opened but could not be filed keeps its plaintext for a later retry. Settings shows the count with a retry button. 5 cases in `app/test/messenger/park_test.dart`. |
 
 ## Changed in 0.5.0
 

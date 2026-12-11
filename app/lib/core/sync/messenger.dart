@@ -63,6 +63,9 @@ class MessengerError extends MessengerEvent {
   final bool retryable;
 }
 
+/// How many polls a message may fail before it is parked instead of retried.
+const int envelopeAttemptsBeforeParking = 3;
+
 /// Sends and receives messages for one persona on one relay.
 class MessengerService {
   MessengerService({
@@ -693,6 +696,12 @@ class MessengerService {
   }
 
   /// Fetches, decrypts and stores everything waiting on the relay.
+  ///
+  /// Nothing is acknowledged before it is stored. A message that fails to open
+  /// for a reason that could be temporary is left on the relay and tried again
+  /// on the next poll; one that keeps failing, or that can never open, is
+  /// parked in the database with its reason instead of being dropped, so the
+  /// only thing lost is the ability to read it in place.
   Future<int> pollOnce({int limit = 100}) async {
     if (_polling) return 0;
     _polling = true;
@@ -710,23 +719,52 @@ class MessengerService {
           acked.add(envelope.id);
           continue;
         }
+
+        final OpenedEnvelope opened;
         try {
           final wire = WireEnvelope.decode(envelope.ciphertext);
-          final opened = await sessions.open(wire, relaySender: envelope.from);
+          opened = await sessions.open(wire, relaySender: envelope.from);
+        } on FormatException catch (e) {
+          // Malformed, unsigned, wrongly signed, replayed or re-addressed: no
+          // amount of retrying turns these bytes into a message, so keep them
+          // where the reason can be read and stop asking the relay for them.
+          await _park(envelope, error: e.message, ciphertext: b64u(envelope.ciphertext));
+          acked.add(envelope.id);
+          continue;
+        } on Object catch (e) {
+          final attempts = await db.bumpEnvelopeAttempt(envelope.id, '$e');
+          if (attempts < envelopeAttemptsBeforeParking) {
+            // Leave it on the relay and try again next poll.
+            continue;
+          }
+          await _park(envelope, error: '$e', ciphertext: b64u(envelope.ciphertext));
+          await db.clearEnvelopeAttempts(envelope.id);
+          acked.add(envelope.id);
+          continue;
+        }
+
+        try {
           await _route(opened);
+          await db.clearEnvelopeAttempts(envelope.id);
           await db.markEnvelopeSeen(envelope.id);
           await db.markEnvelopeSeen(fingerprint);
           acked.add(envelope.id);
           handled++;
-        } on MissingSessionException {
-          await db.markEnvelopeSeen(envelope.id);
-          await db.markEnvelopeSeen(fingerprint);
-          acked.add(envelope.id);
         } on Object catch (e) {
+          // It opened, so the ratchet has already moved and the same bytes
+          // cannot be replayed. Keep what came out of it instead.
+          await db.parkEnvelope(
+            id: envelope.id,
+            fromIdentity: envelope.from,
+            error: '$e',
+            payload: jsonEncode(opened.payload),
+            chatId: opened.chatId,
+          );
+          await db.clearEnvelopeAttempts(envelope.id);
           await db.markEnvelopeSeen(envelope.id);
           await db.markEnvelopeSeen(fingerprint);
           acked.add(envelope.id);
-          _events.add(MessengerError('could not read a message: $e'));
+          _events.add(MessengerError('a message arrived but could not be filed: $e'));
         }
       }
       await relay.ackEnvelopes(acked);
@@ -736,6 +774,50 @@ class MessengerService {
       _polling = false;
     }
     return handled;
+  }
+
+  Future<void> _park(RelayEnvelope envelope, {required String error, required String ciphertext}) async {
+    await db.parkEnvelope(
+      id: envelope.id,
+      fromIdentity: envelope.from,
+      error: error,
+      ciphertext: ciphertext,
+    );
+    await db.markEnvelopeSeen(envelope.id);
+    await db.markEnvelopeSeen('sha256:${c.sha256.convert(envelope.ciphertext)}');
+    _events.add(MessengerError('a message could not be read: $error'));
+  }
+
+  /// How many messages are parked, waiting to be read again.
+  Future<int> parkedCount() => db.parkedEnvelopeCount();
+
+  /// Files the parked messages that did open but could not be routed the first
+  /// time. Ones that never opened stay parked with their reason.
+  Future<int> replayParked() async {
+    var replayed = 0;
+    for (final row in await db.parkedEnvelopes()) {
+      final payload = row['payload'] as String? ?? '';
+      if (payload.isEmpty) continue;
+      try {
+        await _route(OpenedEnvelope(
+          peerIdentity: row['from_identity'] as String,
+          chatId: row['chat_id'] as String,
+          payload: jsonDecode(payload) as Map<String, dynamic>,
+          wasNewSession: false,
+        ));
+        await db.deleteParkedEnvelope(row['id'] as String);
+        replayed++;
+      } on Object catch (e) {
+        await db.parkEnvelope(
+          id: row['id'] as String,
+          fromIdentity: row['from_identity'] as String? ?? '',
+          error: '$e',
+          payload: payload,
+          chatId: row['chat_id'] as String? ?? '',
+        );
+      }
+    }
+    return replayed;
   }
 
   /// Handles one decrypted payload.
