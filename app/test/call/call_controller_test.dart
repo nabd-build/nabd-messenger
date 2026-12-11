@@ -115,7 +115,7 @@ void main() {
     Future<void> deliver(CallController target, String chatId, String callId, String signal, Map<String, dynamic> data) async {
       final message = CallSignalMessage(chatId: chatId, callId: callId, signal: signal, data: data);
       delivered.add(message);
-      target.handleSignal(message);
+      await target.handleSignal(message, from: target == callee ? 'alice-key' : 'bob-key');
       await settle();
     }
 
@@ -269,12 +269,15 @@ void main() {
     expect(callee.state.phase, CallPhase.ringing);
 
     // A third identity calls the same phone while it is already ringing.
-    callee.handleSignal(CallSignalMessage(
-      chatId: 'chat-1',
-      callId: 'other-call',
-      signal: CallSignal.offer,
-      data: <String, dynamic>{'sdp': 'offer from a third phone'},
-    ));
+    await callee.handleSignal(
+      CallSignalMessage(
+        chatId: 'chat-1',
+        callId: 'other-call',
+        signal: CallSignal.offer,
+        data: <String, dynamic>{'sdp': 'offer from a third phone'},
+      ),
+      from: 'alice-key',
+    );
     await settle();
 
     expect(callee.state.callId, isNot('other-call'));
@@ -310,5 +313,25 @@ void main() {
     expect(callee.state.phase, CallPhase.ended);
     final row = CallRow.parse((await calleeDb.messages('chat-1')).single.body)!;
     expect(row.missed, isTrue);
+  });
+
+  test('a signal from somebody who is not the other side of the chat is ignored', () async {
+    await build();
+    await caller.dial(chatFor(callerDb));
+    await settle();
+    expect(callee.state.phase, CallPhase.ringing);
+
+    await callee.handleSignal(
+      CallSignalMessage(
+        chatId: 'chat-1',
+        callId: callee.state.callId ?? "",
+        signal: CallSignal.hangup,
+        data: <String, dynamic>{},
+      ),
+      from: 'a-third-identity',
+    );
+    await settle();
+
+    expect(callee.state.phase, CallPhase.ringing, reason: 'H9: only the chat peer may end this call');
   });
 }

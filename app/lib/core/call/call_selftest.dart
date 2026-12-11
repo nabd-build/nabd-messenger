@@ -330,7 +330,7 @@ class _Peer {
         try {
           final opened = await sessions.open(WireEnvelope.decode(envelope.ciphertext));
           final message = CallSignalMessage.fromPayload(opened.payload);
-          if (message != null) target.handleSignal(message);
+          if (message != null) target.handleSignal(message, from: opened.peerIdentity);
         } on Object catch (error) {
           log('NABD-CALL warn $name could not open an envelope: $error');
         }

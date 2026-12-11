@@ -45,8 +45,12 @@ class TypingEvent extends MessengerEvent {
 
 /// An inbound call signal.
 class CallEvent extends MessengerEvent {
-  const CallEvent(this.message);
+  const CallEvent(this.message, this.from);
   final CallSignalMessage message;
+
+  /// The identity the ratchet authenticated for this envelope. The payload's own
+  /// idea of who sent it is worth nothing, so the call handler is told this.
+  final String from;
 }
 
 /// A status was posted or received.
@@ -938,8 +942,12 @@ class MessengerService {
         return;
       case PayloadKind.receipt:
         final target = payload['i'] as String?;
+        // Only the two states a receipt can name. Anything else would be a
+        // string off the wire deciding what a message's state is.
+        final asked = payload['s'] as String? ?? 'delivered';
+        final status = asked == 'read' ? 'read' : 'delivered';
         if (target != null && await _ownMessage(target, chatId)) {
-          await db.updateMessage(target, <String, Object?>{'status': payload['s'] as String? ?? 'delivered'});
+          await db.updateMessage(target, <String, Object?>{'status': status});
           final updated = await db.message(target);
           if (updated != null) _events.add(MessageEvent(updated.chatId, updated));
         }
@@ -982,7 +990,7 @@ class MessengerService {
         return;
       case PayloadKind.call:
         final signal = CallSignalMessage.fromPayload(payload);
-        if (signal != null) _events.add(CallEvent(signal));
+        if (signal != null) _events.add(CallEvent(signal, peer));
         return;
       case PayloadKind.senderKey:
         final groupId = payload['g'] as String?;
@@ -1170,8 +1178,10 @@ class MessengerService {
     if (groupId == null) return;
     final stored = await db.senderKey(personaIndex, groupId, peer);
     if (stored == null) {
-      _events.add(MessengerError('a group message arrived before its key'));
-      return;
+      // No key yet: refuse rather than return, so the payload is parked with its
+      // reason instead of being acknowledged and lost. Filing the parked
+      // messages again once the key has arrived reads it.
+      throw IncomingRefused('a group message arrived before its key');
     }
     final state = SenderKeyState.fromJson(jsonDecode(stored) as Map<String, dynamic>);
     final message = GroupMessage(

@@ -354,3 +354,17 @@ Every choice made without asking the user, and why. Newest last.
     bucket. Expired rows are swept on about one request in fifty, because a
     Worker has no timer of its own and a cron trigger is not part of what this
     deployment has.
+
+67. **A group message without its key is kept, not acked.** A missing sender key
+    returned quietly, which meant the envelope was marked seen and acknowledged,
+    so the message was gone and the sender had been told it was sent. It refuses
+    now, which parks the payload with its reason; filing the parked messages
+    again once the key has arrived reads it.
+68. **A call signal is acted on only from the other side of its chat.** The call
+    handler was given a payload and nothing else, so the payload's own idea of
+    who sent it was all it had. The identity the ratchet authenticated now
+    travels with the event, and the controller looks up the chat and ignores the
+    signal unless that identity is the chat's peer. A call id is not a password.
+69. **A receipt says delivered or read, nothing else.** The state came off the
+    wire as whatever string the sender chose. It is one of the two states a
+    receipt can name now, and anything else is stored as delivered.

@@ -491,8 +491,8 @@ class AppController extends Notifier<AppState> {
             unawaited(refresh());
           case MessengerError(:final message):
             state = state.copyWith(error: message);
-          case CallEvent(:final message):
-            services.calls.handleSignal(message);
+          case CallEvent(:final message, :final from):
+            unawaited(services.calls.handleSignal(message, from: from));
           case TypingEvent():
           case StatusEvent():
             break;

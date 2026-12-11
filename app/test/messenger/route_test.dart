@@ -207,4 +207,9 @@ void main() {
     expect(message?.chatId, 'chat-with-alice');
     expect((await db.chat('chat-with-alice'))?.peerIdentity, alice.identity);
   });
+
+  test('a receipt cannot name a state of its own choosing', () async {
+    await deliver(<String, dynamic>{'k': 'receipt', 'i': 'bob-says', 's': 'exploded'}, chatId: 'chat-with-carol');
+    expect((await db.message('bob-says'))?.status, isNot('exploded'));
+  });
 }

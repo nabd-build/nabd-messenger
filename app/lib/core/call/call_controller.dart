@@ -277,7 +277,13 @@ class CallController extends ChangeNotifier {
   }
 
   /// Handles one signal that arrived inside the ratchet.
-  void handleSignal(CallSignalMessage message) {
+  /// Handles one call signal from [from], the identity the ratchet
+  /// authenticated. A signal is acted on only when that identity is the other
+  /// side of the chat it names: a call id is not a password, and the payload's
+  /// claim about who sent it is worth nothing.
+  Future<void> handleSignal(CallSignalMessage message, {required String from}) async {
+    final chat = await db.chat(message.chatId);
+    if (chat == null || chat.peerIdentity != from) return;
     switch (message.signal) {
       case CallSignal.offer:
         unawaited(_onOffer(message));

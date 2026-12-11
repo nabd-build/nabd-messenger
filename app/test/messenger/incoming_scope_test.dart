@@ -293,4 +293,25 @@ void main() {
     final parked = await db.parkedEnvelopes();
     expect(parked.first['error'], contains('another conversation'));
   });
+
+  test('a group message that arrives before its key is kept, not lost', () async {
+    await group('g-6', <String>[bob.identity, alice.identity]);
+
+    await deliver(
+      alice,
+      <String, dynamic>{
+        'k': 'group',
+        'c': 'g-chat-6',
+        'g': 'g-6',
+        'it': 0,
+        'n': b64u(randomBytes(12)),
+        'ct': b64u(randomBytes(32)),
+      },
+      envelopeChatId: 'chat-with-alice',
+    );
+
+    final parked = await db.parkedEnvelopes();
+    expect(parked, hasLength(1), reason: 'H8: a quiet return lost the message for good');
+    expect(parked.first['error'], contains('before its key'));
+  });
 }
