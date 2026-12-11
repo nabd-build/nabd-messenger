@@ -109,6 +109,13 @@ captured first message cannot be replayed to reset a live session. A first
 message that fails any of these is dropped, and the relay envelope is acked so
 it is not delivered forever.
 
+This is a one-way break with 0.5.0: a client from before this change sends an
+unsigned init, and a client from after it refuses that init, so a 0.5.0 sender
+cannot reach a newer receiver until both are on the same side of the change. A
+newer sender reaches a 0.5.0 receiver, because an unknown field is ignored and
+the ratchet still opens. There is no version negotiation yet; the fix ships in
+0.6.0 and both ends of any conversation need it.
+
 Plaintext payloads are JSON with `k` (kind): `text`, `media`, `reaction`, `edit`,
 `delete`, `receipt`, `typing`, `ske` (sender key), `group`, `call`, `capsule`,
 `checkin`, `location`, `presence`. Every stored payload also carries `c` (chat
