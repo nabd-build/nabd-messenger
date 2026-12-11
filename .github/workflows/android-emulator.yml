@@ -8,13 +8,6 @@ name: Android emulator
 # request.
 
 on:
-  # TEMPORARY: a push trigger so the run can be started without a token.
-  # Remove this block once the run below has been checked; the workflow is
-  # meant to be manual only.
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/android-emulator.yml'
   workflow_dispatch:
 
 jobs:
